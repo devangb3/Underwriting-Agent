@@ -3,9 +3,11 @@
 ## Non-negotiables
 
 - Before adding a tool or a client, check official documentation of the installed versions
-- Keep test coverage high. Every tool's underlying function has unit tests for the success path and for edge cases, including unknown ids. Keep one assert per unit test. Make sure tests are high-fidelity. Unit Tests should follow Arrange-Act-Assert Pattern.
+- Keep test coverage high. Every tool's underlying function has unit tests for the success path and for edge cases, including unknown ids. Keep one assert per unit test. Make sure tests are high-fidelity. Unit Tests should follow Arrange-Act-Assert Pattern. Dont only write negative tests, also show the happy path as well.
 - Follow SOLID. Prefer small types and one reason to change per module. Add packages and files when that keeps a change local.
 - Never commit, push, or open a pull request without explicit human approval. Leave `misc/` untracked.
+- Assignemnt rules are in misc/Assignment.pdf follow those rubrics and steps.
+- Important design decisions are recorded in docs/
 
 ## Code
 
