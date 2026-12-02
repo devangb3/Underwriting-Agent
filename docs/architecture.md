@@ -2,7 +2,7 @@
 
 The design uses explicit, typed messages between intake, enrichment, risk scoring, and recommendation. PostgreSQL holds pending work and completed handoffs in durable storage. Each agent receives its input as an argument and returns a result. Workers own delivery, validation, and retries. This keeps underwriting rules independently testable and gives each case a recovery point after every completed stage.
 
-The [current starter](../underwriting/pipeline.py) (to be rebuilt) runs the stages through direct function calls in one process. The queue and worker behavior described here are proposed for the production service.
+The [review controller](../src/controllers/pipeline.py) calls the agents in one process. Each agent lives in its own directory under `src/agents/`. Shared domain types and model call contracts live in `src/models/`, and the OpenRouter client lives in `src/providers/`. The CLI in `src/views/` parses input and displays the decision. The queue and worker behavior described here are proposed for the production service.
 
 ## What crosses each boundary
 

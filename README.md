@@ -2,15 +2,17 @@
 
 This project explores how four agents can review a restaurant’s application for fire coverage. Intake captures the owner’s claims, enrichment checks them against inspection records, risk scoring assesses the evidence, and recommendation applies a fictional policy to approve, deny, or refer the case. Each agent passes a structured result to the next.
 
-The starter runs offline. In the demo, a diner owner reports a fryer suppression repair after a failed inspection. The pipeline refers the case for review because the inspection cannot confirm the later repair.
+In the demo, a diner owner reports a fryer suppression repair after a failed inspection. OpenRouter extracts the applicant’s claims, and the pipeline refers the case for review because the inspection cannot confirm the later repair.
 
 ## Run the demo
 
-From the repository root, use Python 3.12 and uv.
+From the repository root, set `OPENROUTER_API_KEY` in `.env` and run the demo with Python 3.12 and uv.
 
 ```sh
-uv run --locked python -m underwriting
+uv run --locked --env-file .env python -m src
 ```
 
-We plan to use GPT 6.1 Terra through Foundry for the agents’ reasoning steps. See the [design note](docs/underwriting-design.md) for the handoffs and example cases.
+The default model is `openai/gpt-6.1-terra`. Pass `--prompt` followed by application text to supply custom prompt.
+
+The [design note](docs/underwriting-design.md) describes the remaining agent handoffs and example cases.
 

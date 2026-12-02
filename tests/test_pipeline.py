@@ -2,18 +2,12 @@ from datetime import date
 
 import pytest
 
-from underwriting.pipeline import (
-    Application,
-    Assessment,
-    Findings,
-    Inspection,
-    Suppression,
-    enrichment_agent,
-    intake_agent,
-    recommendation_agent,
-    review,
-    risk_scoring_agent,
-)
+from src.agents.enrichment.agent import enrichment_agent
+from src.agents.intake.agent import intake_agent
+from src.agents.recommendation.agent import recommendation_agent
+from src.agents.risk_scoring.agent import risk_scoring_agent
+from src.controllers.pipeline import review
+from src.models.domain import Application, Assessment, Findings, Inspection, Suppression
 
 DINER = Application("Diner", date(2026, 11, 10))
 
