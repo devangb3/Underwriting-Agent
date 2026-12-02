@@ -2,7 +2,7 @@
 
 The design uses explicit, typed messages between intake, enrichment, risk scoring, and recommendation. PostgreSQL holds pending work and completed handoffs in durable storage. Each agent receives its input as an argument and returns a result. Workers own delivery, validation, and retries. This keeps underwriting rules independently testable and gives each case a recovery point after every completed stage.
 
-The [current starter](underwriting/pipeline.py) (to be rebuilt) runs the stages through direct function calls in one process. The queue and worker behavior described here are proposed for the production service.
+The [current starter](../underwriting/pipeline.py) (to be rebuilt) runs the stages through direct function calls in one process. The queue and worker behavior described here are proposed for the production service.
 
 ## What crosses each boundary
 
@@ -36,4 +36,4 @@ Delivery is **at least once**. If a worker crashes after a model responds and be
 
 Start with one job table and a bounded worker pool. Workers process independent cases concurrently. Stage-specific concurrency limits can protect a slow inspection service or a model quota. Monitor queue depth and the age of the oldest ready job. When the service reaches its admission limit, return a retryable response before accepting another application.
 
-Trace each attempt by case, review version, stage, and attempt number. Record input and output references, queue wait, execution duration, outcome, and reported token usage. Count known usage from retries toward case cost and mark usage as unknown when a worker loses the response. Measure 
+Trace each attempt by case, review version, stage, and attempt number. Record input and output references, queue wait, execution duration, outcome, and reported token usage. Count known usage from retries toward case cost and mark usage as unknown when a worker loses the response. Measure end-to-end latency from application acceptance until the system records a decision or flags the case for human review, including queue waits and retry delays.
