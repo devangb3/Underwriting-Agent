@@ -69,6 +69,10 @@ def _draft_from_payload(data: DraftPayload | None) -> Draft:
         _claim_from_payload("restaurant", data.restaurant),
         _claim_from_payload("repair", data.repair),
         data.incidents,
+        {
+            key: _claim_from_payload(key, claim)
+            for key, claim in data.property_details.items()
+        },
     )
 
 

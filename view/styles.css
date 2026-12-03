@@ -283,3 +283,5 @@ footer { margin-top: 18px; }
 }
 
 #incident-value { white-space: pre-line; }
+
+#draft-progress { display: block; width: 100%; height: 6px; margin-top: 14px; accent-color: #dcc9ff; }

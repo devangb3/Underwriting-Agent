@@ -117,6 +117,43 @@ function showField(field, claim, complete) {
     : "";
 }
 
+const propertyLabels = {
+  premises: "Premises",
+  cooking_equipment: "Cooking methods and active equipment",
+  fire_controls: "Fire protection and coverage",
+  inspection_test: "Inspection and test findings",
+  exhaust_service: "Hood and duct service",
+  loss_history: "Fire-loss history",
+  loss_period: "Loss-history period",
+  post_repair_test: "Post-repair test",
+};
+
+function renderPropertyDetails(details, repair) {
+  const rows = [];
+  let answered = 0;
+  for (const [key, label] of Object.entries(propertyLabels)) {
+    if (key === "post_repair_test" && !details[key] && (!repair || ["unknown", "not_repaired"].includes(repair))) continue;
+    const claim = details[key];
+    const row = document.createElement("div");
+    const title = document.createElement("dt");
+    const answer = document.createElement("dd");
+    title.textContent = label;
+    answer.textContent = claim?.value ?? "Awaiting answer";
+    if (claim?.value && !claim.alternative) answered++;
+    else answer.className = "pending";
+    row.append(title, answer);
+    if (claim?.alternative) {
+      const conflict = document.createElement("dd");
+      conflict.className = "conflict";
+      conflict.textContent = `Needs confirmation · ${claim.alternative}`;
+      row.append(conflict);
+    }
+    rows.push(row);
+  }
+  find("property-fields").replaceChildren(...rows);
+  return {answered, total: rows.length};
+}
+
 function renderDraft() {
   const nameComplete = Boolean(draft?.restaurant.value && !draft.restaurant.alternative);
   const repairComplete = Boolean(
@@ -126,18 +163,16 @@ function renderDraft() {
   showField("repair", draft?.repair, repairComplete);
   const incidents = draft?.incidents ?? [];
   const hasRepair = Boolean(draft?.repair.value);
-  const showIncidents = incidents.length > 0 || !hasRepair;
+  const showIncidents = incidents.length > 0;
   find("incident-value").textContent = incidents.join("\n") || "Awaiting answer";
   find("incident-row").hidden = !showIncidents;
-  find("incident-progress").hidden = !showIncidents;
   find("repair-row").hidden = !hasRepair;
-  find("repair-progress").hidden = !hasRepair;
-  const total = 1 + Number(showIncidents) + Number(hasRepair);
-  const answered = Number(nameComplete) + Number(incidents.length > 0) + Number(repairComplete);
+  const property = renderPropertyDetails(draft?.property_details ?? {}, draft?.repair.value);
+  const total = 1 + property.total + Number(showIncidents) + Number(hasRepair);
+  const answered = property.answered + Number(nameComplete) + Number(incidents.length > 0) + Number(repairComplete);
   find("progress-label").textContent = `${answered} of ${total} fields answered`;
-  find("name-progress").classList.toggle("complete", nameComplete);
-  find("incident-progress").classList.toggle("complete", incidents.length > 0);
-  find("repair-progress").classList.toggle("complete", repairComplete);
+  find("draft-progress").max = total;
+  find("draft-progress").value = answered;
   download.hidden = !draft || Boolean(question);
 }
 
@@ -221,6 +256,7 @@ download.addEventListener("click", () => {
   const application = {
     restaurant: draft.restaurant.value,
     incidents: draft.incidents,
+    property_details: Object.fromEntries(Object.entries(draft.property_details).map(([key, claim]) => [key, claim.value])),
   };
   if (repair) {
     application.repair_status = reportedRepair ? "reported" : repair;
@@ -248,3 +284,5 @@ composer.addEventListener("drop", (event) => {
   composer.classList.remove("dragging");
   chooseFile(event.dataTransfer.files);
 });
+
+renderDraft();

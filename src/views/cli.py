@@ -1,17 +1,18 @@
 from argparse import ArgumentParser
 
 from src.agents.intake.agent import IntakeError
-from src.agents.intake.prompts import load_prompt
 from src.controllers.pipeline import review_demo
 from src.providers.openrouter import OpenRouter, OpenRouterError
 
-DINER_APPLICATION = load_prompt("demo_application.txt")
+DINER_APPLICATION_PROMPT = "I own Maple Diner. We had our fryer suppression system repaired on November 10, 2026"
 
 
 def main() -> None:
     parser = ArgumentParser(description="Run the Maple Diner underwriting demo.")
     parser.add_argument(
-        "--prompt", default=DINER_APPLICATION, help="Application text for intake."
+        "--prompt",
+        default=DINER_APPLICATION_PROMPT,
+        help="Application text for intake.",
     )
     args = parser.parse_args()
     try:

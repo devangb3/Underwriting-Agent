@@ -66,8 +66,8 @@
       <aside class="ledger" aria-labelledby="ledger-title">
         <div class="ledger-summary">
           <h2 id="ledger-title">Application draft</h2>
-          <p id="progress-label">0 of 2 fields answered</p>
-          <div class="progress" aria-hidden="true"><span id="name-progress"></span><span id="incident-progress"></span><span id="repair-progress" hidden></span></div>
+          <p id="progress-label">0 of 8 fields answered</p>
+          <progress id="draft-progress" value="0" max="7" aria-labelledby="progress-label"></progress>
         </div>
         <dl class="fields">
           <div>
@@ -85,6 +85,7 @@
             <dd id="repair-conflict" class="conflict" hidden></dd>
           </div>
         </dl>
+        <dl class="fields" id="property-fields" aria-label="Property details"></dl>
         <section class="sources" id="sources" aria-labelledby="sources-title" hidden>
           <h3 id="sources-title">Attachments read</h3>
           <ul id="document-list"></ul>
