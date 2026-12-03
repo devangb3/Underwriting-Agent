@@ -1,0 +1,14 @@
+**
+!pyproject.toml
+!uv.lock
+!src/
+!src/**
+!mock_apis/
+!mock_apis/**
+!view/
+!view/**
+!examples/
+!examples/risk_scoring/
+!examples/risk_scoring/*.json
+**/__pycache__/
+**/*.pyc

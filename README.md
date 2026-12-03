@@ -4,6 +4,26 @@ Intake captures a restaurant owner’s claims. Enrichment checks them against da
 
 Use Python 3.12 and uv. Set `OPENROUTER_API_KEY` in `.env` for the web workspace and live agent commands.
 
+## Run with Docker Compose
+
+Set `OPENROUTER_API_KEY` in a local `.env` file for live model calls. From the repository root, start the intake workspace and evidence MCP server with Docker Compose.
+
+```sh
+docker compose up --build --wait
+```
+
+Open [the intake workspace](http://127.0.0.1:48763). If port 48763 is in use, set `INTAKE_PORT=48764` in `.env` before starting Compose and open that port instead. Upload examples are in `examples/uploads/` . The evidence server is accessible inside Compose at `http://evidence:48801/mcp`.
+
+Run enrichment or score a bundled packet from the intake container. To pass the resulting assessment to recommendation, save it locally and mount it into a one-off container.
+
+```sh
+docker compose exec -T intake python -m src.views.research --restaurant "Maple Diner" --premises D17 --reported-repair 2026-11-10 --as-of 2026-11-11
+docker compose exec -T intake python -m src.agents.risk_scoring examples/risk_scoring/D17.json > D17-assessment.json
+docker compose run --rm -v "$PWD/D17-assessment.json:/tmp/assessment.json:ro" intake python -m src.agents.recommendation examples/risk_scoring/D17.json /tmp/assessment.json
+```
+
+Use `docker compose logs` to inspect the services and `docker compose down` to stop them.
+
 ## Run the intake agent
 
 ```sh

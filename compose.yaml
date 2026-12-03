@@ -1,0 +1,28 @@
+services:
+  intake:
+    build: .
+    image: underwriting-agent:local
+    command: ["python", "-m", "src.views.web", "--host", "0.0.0.0", "--port", "${INTAKE_PORT:-48763}"]
+    ports:
+      - "127.0.0.1:${INTAKE_PORT:-48763}:${INTAKE_PORT:-48763}"
+    environment:
+      OPENROUTER_API_KEY: ${OPENROUTER_API_KEY:-}
+      OPENROUTER_MODEL: ${OPENROUTER_MODEL:-}
+      EVIDENCE_MCP_URL: http://evidence:48801/mcp
+    healthcheck:
+      test: ["CMD", "python", "-c", "from urllib.request import urlopen; urlopen('http://127.0.0.1:${INTAKE_PORT:-48763}/', timeout=2).close()"]
+      interval: 10s
+      timeout: 3s
+      retries: 5
+      start_period: 5s
+
+  evidence:
+    image: underwriting-agent:local
+    pull_policy: never
+    command: ["python", "-m", "mock_apis", "--host", "evidence"]
+    healthcheck:
+      test: ["CMD", "python", "-c", "from socket import create_connection; create_connection(('evidence', 48801), timeout=2).close()"]
+      interval: 10s
+      timeout: 3s
+      retries: 5
+      start_period: 5s

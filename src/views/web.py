@@ -126,10 +126,13 @@ class IntakeHandler(BaseHTTPRequestHandler):
 
 def main() -> None:
     parser = ArgumentParser(description="Run the local intake workspace.")
+    parser.add_argument("--host", default="127.0.0.1")
     parser.add_argument("--port", type=int, default=48763)
     args = parser.parse_args()
-    with ThreadingHTTPServer(("127.0.0.1", args.port), IntakeHandler) as server:
-        print(f"Intake workspace at http://127.0.0.1:{server.server_port}", flush=True)
+    with ThreadingHTTPServer((args.host, args.port), IntakeHandler) as server:
+        print(
+            f"Intake workspace at http://{args.host}:{server.server_port}", flush=True
+        )
         try:
             server.serve_forever()
         except KeyboardInterrupt:
