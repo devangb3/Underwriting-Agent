@@ -1,17 +1,19 @@
 """Collect applicant claims over successive turns."""
 
-from dataclasses import asdict, dataclass
+import json
+from dataclasses import asdict, dataclass, field
 
 from src.agents.intake.agent import parse_repair_date
-from src.agents.intake.errors import IntakeError
+from src.agents.intake.errors import IntakeError, ModelOutputError
 from src.agents.intake.ingest import IntakeModel, extract_turn
-from src.agents.intake.prompts import load_prompt, render_json_prompt
-from src.models.language_model import ModelDocument, StructuredModel
+from src.agents.intake.prompts import load_prompt
+from src.agents.intake.validation import validated_reply
+from src.models.domain import PropertyField
+from src.models.language_model import Completion, ModelDocument, StructuredModel
 from src.models.schemas import (
     IntakeField,
     IntakeQuestion,
     intake_question_schema,
-    load_llm_json,
 )
 
 type Field = IntakeField
@@ -37,6 +39,7 @@ class Draft:
     restaurant: Claim = Claim()
     repair: Claim = Claim()
     incidents: tuple[str, ...] = ()
+    property_details: dict[PropertyField, Claim] = field(default_factory=dict)
 
 
 @dataclass(frozen=True)
@@ -54,35 +57,52 @@ def next_question(
     model: StructuredModel,
     message: str,
     previous_question: Question | None,
+    extraction_errors: list[dict[str, object]] | None = None,
 ) -> Question | None:
     unresolved: list[IntakeField] = []
     if draft.restaurant.value is None or draft.restaurant.alternative:
         unresolved.append("restaurant")
-    if not draft.incidents and draft.repair.value is None:
+    for key in PropertyField:
+        if (
+            key == PropertyField.POST_REPAIR_TEST
+            and draft.repair.value in (None, UNKNOWN, NOT_REPAIRED)
+            and key not in draft.property_details
+        ):
+            continue
+        claim = draft.property_details.get(key)
+        if claim is None or not claim.value or claim.alternative:
+            unresolved.append(key)
+    if (
+        not draft.incidents
+        and draft.repair.value is None
+        and PropertyField.LOSS_HISTORY not in draft.property_details
+    ):
         unresolved.append("incidents")
     if draft.repair.value == DATE_NEEDED or draft.repair.alternative:
         unresolved.append("repair")
     if not unresolved:
         return None
 
-    completion = model.complete(
-        instructions=load_prompt("question_system.txt"),
-        text=render_json_prompt(
-            "question_user.txt",
-            draft=asdict(draft),
-            latest_reply=message,
-            previous_question=previous_question.text if previous_question else None,
-            unresolved_fields=unresolved,
-        ),
-        response_model=IntakeQuestion,
-        response_schema=intake_question_schema(unresolved),
+    prompt = json.dumps(
+        {
+            "draft": asdict(draft),
+            "latest_reply": message,
+            "previous_question": previous_question.text if previous_question else None,
+            "extraction_errors": extraction_errors,
+            "unresolved_fields": unresolved,
+        },
+        ensure_ascii=False,
     )
-    try:
-        answer = load_llm_json(IntakeQuestion, completion.content)
-    except IntakeError as error:
-        raise IntakeError("Invalid follow-up question.") from error
-    if answer.field not in unresolved or not answer.text.strip():
-        raise IntakeError("Invalid follow-up question.")
+
+    def ask(text: str) -> Completion:
+        return model.complete(
+            instructions=load_prompt("question_system.txt"),
+            text=text,
+            response_model=IntakeQuestion,
+            response_schema=intake_question_schema(unresolved),
+        )
+
+    answer = validated_reply(IntakeQuestion, prompt, ask, {"unresolved": unresolved})
     return Question(answer.field, answer.text.strip())
 
 
@@ -97,26 +117,43 @@ def advance_intake(
 ) -> tuple[Draft, Question | None]:
     if not (message.strip() or document or document_text):
         raise IntakeError("Enter an application message or attach a document.")
-    context = render_json_prompt(
-        "turn_user.txt",
-        draft=asdict(draft),
-        question=previous_question.text if previous_question else None,
-        applicant_message=message,
-        attachment_name=document.filename if document else None,
-        attachment_text=document_text,
+    context = json.dumps(
+        {
+            "draft": asdict(draft),
+            "question": previous_question.text if previous_question else None,
+            "applicant_message": message,
+            "attachment_name": document.filename if document else None,
+            "attachment_text": document_text,
+        },
+        ensure_ascii=False,
     )
-    turn = extract_turn(context, model, document)
+    try:
+        turn = extract_turn(context, model, document)
+    except ModelOutputError as error:
+        question = next_question(draft, model, message, previous_question, error.issues)
+        if question is None:
+            raise
+        return draft, Question(
+            question.field, f"I couldn’t reliably read that submission. {question.text}"
+        )
     name = validate_value("restaurant", turn.restaurant)
     repair = validate_value("repair", turn.repair)
 
     direct_reply = document is None and document_text is None
     answered = previous_question.field if direct_reply and previous_question else None
+    property_details = dict(draft.property_details)
+    for item in turn.property_details:
+        existing = property_details.get(item.field, Claim())
+        property_details[item.field] = _merge_claim(
+            existing, item.answer, resolves_conflict=answered == item.field
+        )
     updated = Draft(
         _merge_claim(
             draft.restaurant, name, resolves_conflict=answered == "restaurant"
         ),
         _merge_repair(draft.repair, repair, resolves_conflict=answered == "repair"),
         tuple(dict.fromkeys((*draft.incidents, *turn.incidents))),
+        property_details,
     )
     return updated, next_question(updated, model, message, previous_question)
 
@@ -124,6 +161,10 @@ def advance_intake(
 def validate_value(field: Field, value: str | None) -> str | None:
     if value is None:
         return None
+    if isinstance(field, PropertyField):
+        if not value.strip():
+            raise IntakeError("Property details must contain an answer.")
+        return value.strip()
     if field == "restaurant":
         name = value.strip()
         if not name or len(name) > 200:

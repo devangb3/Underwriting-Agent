@@ -1,7 +1,0 @@
-{
-  "draft": $draft,
-  "question": $question,
-  "applicant_message": $applicant_message,
-  "attachment_name": $attachment_name,
-  "attachment_text": $attachment_text
-}

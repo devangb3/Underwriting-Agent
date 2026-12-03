@@ -1,6 +1,0 @@
-{
-  "draft": $draft,
-  "latest_reply": $latest_reply,
-  "previous_question": $previous_question,
-  "unresolved_fields": $unresolved_fields
-}

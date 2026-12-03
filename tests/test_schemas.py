@@ -7,7 +7,7 @@ from src.models.schemas import ApplicationClaims, IntakeTurnClaims, load_llm_jso
 def test_load_llm_json_parses_application_claims() -> None:
     claims = load_llm_json(
         ApplicationClaims,
-        '{"restaurant": "Maple Diner", "incidents": [], "reported_repair": null}',
+        '{"restaurant": "Maple Diner", "property_details": [], "incidents": [], "reported_repair": null}',
     )
 
     assert claims.restaurant == "Maple Diner"
@@ -19,7 +19,7 @@ def test_load_llm_json_parses_application_claims() -> None:
         ("not JSON", "invalid JSON"),
         ('{"restaurant": "Diner"}', "invalid application claims"),
         (
-            '{"restaurant": null, "incidents": [], "repair": "11/10", "extra": true}',
+            '{"restaurant": null, "property_details": [], "incidents": [], "repair": "11/10", "extra": true}',
             "invalid application claims",
         ),
     ],

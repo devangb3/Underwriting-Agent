@@ -14,7 +14,7 @@ from src.models.schemas import (
     openrouter_json_schema,
 )
 from src.providers.openrouter import OpenRouter, OpenRouterError
-from src.views.cli import DINER_APPLICATION, main
+from src.views.cli import DINER_APPLICATION_PROMPT, main
 
 
 @pytest.mark.parametrize(
@@ -48,7 +48,12 @@ def test_demo_calls_openrouter_and_refers_case(
             )
         )
         content = json.dumps(
-            {"restaurant": restaurant, "incidents": [], "reported_repair": repair}
+            {
+                "restaurant": restaurant,
+                "property_details": [],
+                "incidents": [],
+                "reported_repair": repair,
+            }
         )
         response = json.dumps(
             {
@@ -84,7 +89,7 @@ def test_demo_calls_openrouter_and_refers_case(
                     "model": model,
                     "messages": [
                         {"role": "system", "content": INTAKE_INSTRUCTIONS},
-                        {"role": "user", "content": prompt or DINER_APPLICATION},
+                        {"role": "user", "content": prompt or DINER_APPLICATION_PROMPT},
                     ],
                     "max_completion_tokens": 1024,
                     "provider": {"require_parameters": True, "ignore": ["azure"]},

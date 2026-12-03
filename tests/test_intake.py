@@ -29,12 +29,12 @@ class StubModel:
     [
         (
             "Maple Diner reports a November 10, 2026 repair.",
-            '{"restaurant": " Maple Diner ", "incidents": [], "reported_repair": "2026-11-10"}',
+            '{"restaurant": " Maple Diner ", "property_details": [], "incidents": [], "reported_repair": "2026-11-10"}',
             date(2026, 11, 10),
         ),
         (
             "Maple Diner requests fire coverage.",
-            '{"restaurant": "Maple Diner", "incidents": [], "reported_repair": null}',
+            '{"restaurant": "Maple Diner", "property_details": [], "incidents": [], "reported_repair": null}',
             None,
         ),
     ],
@@ -55,15 +55,15 @@ def test_extract_application_preserves_reported_claims(
         ("not JSON", "invalid JSON"),
         ('{"restaurant": "Diner"}', "invalid application claims"),
         (
-            '{"restaurant": null, "incidents": [], "reported_repair": null}',
+            '{"restaurant": null, "property_details": [], "incidents": [], "reported_repair": null}',
             "Restaurant name",
         ),
         (
-            '{"restaurant": "Diner", "incidents": [], "reported_repair": "2026-02-30"}',
+            '{"restaurant": "Diner", "property_details": [], "incidents": [], "reported_repair": "2026-02-30"}',
             "YYYY-MM-DD",
         ),
         (
-            '{"restaurant": "Diner", "incidents": [], "reported_repair": "20261110"}',
+            '{"restaurant": "Diner", "property_details": [], "incidents": [], "reported_repair": "20261110"}',
             "YYYY-MM-DD",
         ),
     ],
@@ -87,7 +87,7 @@ def test_extract_application_requires_narrative() -> None:
 def test_extract_application_keeps_distinct_incidents() -> None:
     narrative = "Maple Diner had a kitchen fire in June and a break-in in August."
     model = StubModel(
-        '{"restaurant":"Maple Diner","reported_repair":null,"incidents":["Kitchen fire in June","Break-in in August"]}'
+        '{"restaurant":"Maple Diner","reported_repair":null,"property_details": [], "incidents":["Kitchen fire in June","Break-in in August"]}'
     )
 
     application, _ = extract_application(narrative, model)

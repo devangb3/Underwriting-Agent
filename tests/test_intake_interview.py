@@ -12,6 +12,7 @@ from src.agents.intake.interview import (
     advance_intake,
     next_question,
 )
+from src.models.domain import PropertyField
 from src.models.language_model import Completion, ModelDocument
 from src.models.schemas import IntakeQuestion, LlmResponse
 
@@ -20,6 +21,7 @@ from src.models.schemas import IntakeQuestion, LlmResponse
 class StubModel:
     content: str
     followup: str = '{"field":"repair","text":"When was the repair?"}'
+    correction: str | None = None
     inputs: list[tuple[object, ModelDocument | None]] = field(default_factory=list)
 
     def complete(
@@ -31,6 +33,8 @@ class StubModel:
         response_schema: dict[str, object] | None = None,
     ) -> Completion:
         self.inputs.append((json.loads(text), None))
+        if self.correction and "validation_errors" in json.loads(text):
+            return Completion(self.correction, "test/model", None, 10, 5, None)
         if response_model is IntakeQuestion:
             return Completion(self.followup, "test/model", None, 10, 5, None)
         return Completion(self.content, "test/model", None, 10, 5, None)
@@ -45,22 +49,25 @@ class StubModel:
         response_schema: dict[str, object] | None = None,
     ) -> Completion:
         self.inputs.append((json.loads(text), document))
+        if self.correction and "validation_errors" in json.loads(text):
+            return Completion(self.correction, "test/model", None, 10, 5, None)
         return Completion(self.content, "test/model", None, 10, 5, None)
 
 
 def test_repair_date_followup_uses_current_question() -> None:
     model = StubModel(
-        '{"restaurant": "Maple Diner", "incidents": [], "repair": "date_needed"}'
+        '{"restaurant": "Maple Diner", "property_details": [], "incidents": [], "repair": "date_needed"}'
     )
 
     first, question = advance_intake(
         Draft(), "I own Maple Diner and the system was repaired.", model
     )
-    model.content = '{"restaurant": null, "incidents": [], "repair": "2026-11-10"}'
+    model.content = '{"restaurant": null, "property_details": [], "incidents": [], "repair": "2026-11-10"}'
+    model.followup = '{"field":"premises","text":"Which location?"}'
     final, final_question = advance_intake(
         first, "November 10, 2026", model, previous_question=question
     )
-    followup_context, _ = model.inputs[-1]
+    followup_context, _ = model.inputs[-2]
 
     assert (
         question.field if question else None,
@@ -72,6 +79,7 @@ def test_repair_date_followup_uses_current_question() -> None:
         {
             "draft": {
                 "restaurant": {"value": "Maple Diner", "alternative": None},
+                "property_details": {},
                 "incidents": [],
                 "repair": {"value": "date_needed", "alternative": None},
             },
@@ -81,12 +89,14 @@ def test_repair_date_followup_uses_current_question() -> None:
             "attachment_text": None,
         },
         Draft(Claim("Maple Diner"), Claim("2026-11-10")),
-        None,
+        Question(PropertyField.PREMISES, "Which location?"),
     )
 
 
 def test_attachment_can_answer_repair_before_restaurant_name() -> None:
-    model = StubModel('{"restaurant": null, "incidents": [], "repair": "2026-11-10"}')
+    model = StubModel(
+        '{"restaurant": null, "property_details": [], "incidents": [], "repair": "2026-11-10"}'
+    )
     document = ModelDocument("service.pdf", "application/pdf", b"%PDF-1.5")
 
     model.followup = (
@@ -104,10 +114,15 @@ def test_attachment_can_answer_repair_before_restaurant_name() -> None:
 
 def test_conflicting_upload_prompts_for_applicant_confirmation() -> None:
     original = Draft(Claim("Maple Diner"), Claim("2026-11-10"))
-    model = StubModel('{"restaurant": null, "incidents": [], "repair": "2026-11-12"}')
+    model = StubModel(
+        '{"restaurant": null, "property_details": [], "incidents": [], "repair": "2026-11-12"}'
+    )
 
     conflict, question = advance_intake(
         original, "", model, document_text="Repaired 2026-11-12."
+    )
+    model.followup = (
+        '{"field":"fire_controls","text":"What protects the cooking line?"}'
     )
     resolved, _ = advance_intake(
         conflict, "November 12 is correct.", model, previous_question=question
@@ -121,34 +136,63 @@ def test_conflicting_upload_prompts_for_applicant_confirmation() -> None:
 
 
 @pytest.mark.parametrize("answer", ["not_repaired", "unknown"])
-def test_explicit_repair_answers_can_complete_intake(answer: str) -> None:
+def test_explicit_repair_answers_allow_equipment_followup(answer: str) -> None:
     draft = Draft(Claim("Maple Diner"))
     model = StubModel(
-        json.dumps({"restaurant": None, "incidents": [], "repair": answer})
+        json.dumps(
+            {
+                "restaurant": None,
+                "property_details": [],
+                "incidents": [],
+                "repair": answer,
+            }
+        )
     )
 
+    model.followup = '{"field":"cooking_equipment","text":"What equipment is in use?"}'
     result, question = advance_intake(
         draft, "I don’t know." if answer == "unknown" else "No.", model
     )
 
-    assert (result.repair, question) == (Claim(answer), None)
+    assert (result.repair, question) == (
+        Claim(answer),
+        Question(PropertyField.COOKING_EQUIPMENT, "What equipment is in use?"),
+    )
 
 
 @pytest.mark.parametrize(
-    "response", ["{}", '{"restaurant": null, "incidents": [], "repair": "11/10"}']
+    "response",
+    [
+        "{}",
+        '{"restaurant": null, "property_details": [], "incidents": [], "repair": "11/10"}',
+    ],
 )
 def test_invalid_model_output_does_not_change_draft(response: str) -> None:
     model = StubModel(response)
     draft = Draft(Claim("Maple Diner"))
 
-    with pytest.raises(IntakeError):
-        advance_intake(draft, "November 10", model)
+    model.followup = (
+        '{"field":"cooking_equipment","text":"Which equipment was serviced?"}'
+    )
+
+    result, question = advance_intake(draft, "November 10", model)
+    feedback, _ = model.inputs[-1]
+
+    assert (
+        result,
+        bool(question),
+        isinstance(feedback, dict) and bool(feedback.get("extraction_errors")),
+        len(model.inputs),
+    ) == (draft, True, True, 3)
 
 
 def test_later_unanswered_fields_preserve_existing_claims() -> None:
-    model = StubModel('{"restaurant": null, "incidents": [], "repair": null}')
+    model = StubModel(
+        '{"restaurant": null, "property_details": [], "incidents": [], "repair": null}'
+    )
     draft = Draft(Claim("Maple Diner"), Claim("2026-11-10"))
 
+    model.followup = '{"field":"cooking_equipment","text":"What equipment is in use?"}'
     result, question = advance_intake(draft, "Thanks.", model)
 
     assert result == draft
@@ -172,21 +216,118 @@ def test_rejects_question_about_answered_field() -> None:
     model = StubModel("{}", '{"field":"restaurant","text":"Which restaurant?"}')
     draft = Draft(Claim("Maple Diner"))
 
-    with pytest.raises(IntakeError, match="Invalid follow-up"):
+    with pytest.raises(IntakeError, match="Choose an unresolved"):
         next_question(draft, model, "", None)
 
 
-def test_water_damage_completes_without_a_suppression_question() -> None:
+def test_water_damage_leads_to_a_property_question() -> None:
     incident = "A burst pipe damaged the dining room on December 1."
     model = StubModel(
         json.dumps(
-            {"restaurant": "Maple Diner", "incidents": [incident], "repair": None}
+            {
+                "restaurant": "Maple Diner",
+                "property_details": [],
+                "incidents": [incident],
+                "repair": None,
+            }
         )
     )
 
+    model.followup = '{"field":"premises","text":"At which premises?"}'
     result = advance_intake(Draft(), f"Maple Diner: {incident}", model)
 
     assert result == (
         Draft(restaurant=Claim("Maple Diner"), incidents=(incident,)),
+        Question(PropertyField.PREMISES, "At which premises?"),
+    )
+
+
+@pytest.mark.parametrize(
+    ("site", "equipment", "test", "repair", "post_test"),
+    [
+        ("B12", "Ovens only", "Oven controls passed", None, None),
+        ("F24", "Active fryer F2", "F2 failed; defect open", "not_repaired", None),
+        (
+            "D17",
+            "Fryer F1 and grill",
+            "F1 failed before repair",
+            "2026-11-10",
+            "No later test available",
+        ),
+    ],
+)
+def test_property_intake_for_documented_cases(
+    site: str, equipment: str, test: str, repair: str | None, post_test: str | None
+) -> None:
+    facts = {
+        PropertyField.PREMISES: site,
+        PropertyField.COOKING_EQUIPMENT: equipment,
+        PropertyField.FIRE_CONTROLS: "Controls cover the listed equipment",
+        PropertyField.INSPECTION_TEST: test,
+        PropertyField.EXHAUST_SERVICE: "Contractor cleaned the ducts in October",
+        PropertyField.LOSS_HISTORY: "No fire losses",
+        PropertyField.LOSS_PERIOD: "Past three years",
+    }
+    if post_test:
+        facts[PropertyField.POST_REPAIR_TEST] = post_test
+    response = {
+        "restaurant": site,
+        "repair": repair,
+        "incidents": [],
+        "property_details": [
+            {"field": key, "answer": value} for key, value in facts.items()
+        ],
+    }
+    model = StubModel(json.dumps(response))
+
+    draft, question = advance_intake(Draft(), " ".join(facts.values()), model)
+
+    assert (draft.property_details, question) == (
+        {key: Claim(value) for key, value in facts.items()},
         None,
     )
+
+
+def test_chat_corrects_an_ineligible_question() -> None:
+    draft = Draft(Claim("Maple Diner"))
+    model = StubModel(
+        "{}",
+        followup='{"field":"restaurant","text":"What name?"}',
+        correction='{"field":"premises","text":"Which site?"}',
+    )
+
+    question = next_question(draft, model, "I own Maple Diner.", None)
+    feedback, _ = model.inputs[1]
+
+    assert (
+        question,
+        feedback["validation_errors"][0]["field"]
+        if isinstance(feedback, dict)
+        else None,
+    ) == (Question(PropertyField.PREMISES, "Which site?"), ["field"])
+
+
+def test_image_extraction_corrects_invalid_date_using_original_attachment() -> None:
+    document = ModelDocument("service.png", "image/png", b"fixture")
+    claims = {
+        "restaurant": None,
+        "repair": "2026-02-30",
+        "property_details": [],
+        "incidents": [],
+    }
+    model = StubModel(
+        json.dumps(claims),
+        followup='{"field":"restaurant","text":"Which restaurant?"}',
+        correction=json.dumps({**claims, "repair": "2026-11-10"}),
+    )
+
+    draft, _ = advance_intake(Draft(), "", model, document=document)
+    feedback, resent = model.inputs[1]
+
+    assert (
+        draft.repair.value,
+        resent,
+        feedback["validation_errors"][0]["field"]
+        if isinstance(feedback, dict)
+        else None,
+    ) == ("2026-11-10", document, ["repair"])
