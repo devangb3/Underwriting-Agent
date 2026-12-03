@@ -1,0 +1,152 @@
+{
+  "B12": [
+    {
+      "id": "BI1",
+      "available_at": "2026-09-18",
+      "performed_at": "2026-09-18",
+      "system_id": "OV1",
+      "kind": "inspection",
+      "note": "Observed two electric deck ovens. No fryer in Suite B. Panel schedule lists OV1; bakery and adjacent tenant share a street number. Verify equipment tags against the occupancy amendment.",
+      "control": "pass",
+      "title": "Annual equipment survey, Suite B",
+      "issuer": "District fire inspection bureau",
+      "references": [
+        "inspections:BA2",
+        "service-records:BS1"
+      ]
+    },
+    {
+      "id": "BA2",
+      "title": "Occupancy amendment and appliance schedule",
+      "available_at": "2026-07-21",
+      "performed_at": "2026-07-21",
+      "system_id": "OV1",
+      "kind": "amendment",
+      "note": "Suite B serials DE-71 and DE-72 replaced the gas rack oven. Fryer on the 2024 drawing belongs to Suite A.",
+      "attachment": true,
+      "references": [
+        "inspections:BP4"
+      ]
+    },
+    {
+      "id": "BP4",
+      "title": "2024 shared building floor plan",
+      "available_at": "2024-06-12",
+      "performed_at": "2024-06-12",
+      "system_id": "BUILDING",
+      "kind": "plan",
+      "note": "One fryer marked near party wall. Tenant boundaries omitted on this revision.",
+      "attachment": true
+    },
+    {
+      "id": "BI0",
+      "title": "Pre-conversion oven inspection",
+      "available_at": "2025-09-06",
+      "performed_at": "2025-09-06",
+      "system_id": "GAS1",
+      "kind": "inspection",
+      "note": "Gas rack oven operating in Suite B at inspection. Next annual review due after fit-out."
+    },
+    {
+      "id": "BO8",
+      "title": "Tenant occupancy register",
+      "performed_at": "2026-08-01",
+      "available_at": "2026-08-01",
+      "system_id": "OV1",
+      "kind": "register_extract",
+      "note": "Occupancy schedule confirms Suite A operates the fryer concession. Suite B conversion to electric deck ovens completed July 21.",
+      "attachment": true
+    }
+  ],
+  "F24": [
+    {
+      "id": "FI1",
+      "available_at": "2026-10-03",
+      "performed_at": "2026-10-03",
+      "system_id": "F2",
+      "kind": "inspection",
+      "note": "Both active fryers share F2. During actuation the discharge interlock failed. Defect served on operator; disposition recorded on order docket.",
+      "control": "fail",
+      "title": "Discharge-interlock defect inspection",
+      "issuer": "District fire inspection bureau",
+      "references": [
+        "inspections:FO2",
+        "service-records:FW2"
+      ]
+    },
+    {
+      "id": "FO2",
+      "title": "Defect order docket",
+      "available_at": "2026-10-30",
+      "performed_at": "2026-10-30",
+      "system_id": "F2",
+      "kind": "order",
+      "note": "Order F-318 remains open. Contractor attendance alone does not satisfy closure; a witnessed retest and signed release are required.",
+      "attachment": true
+    },
+    {
+      "id": "FI0",
+      "title": "Prior annual interlock inspection",
+      "available_at": "2025-10-03",
+      "performed_at": "2025-10-03",
+      "system_id": "F2",
+      "kind": "inspection",
+      "note": "Both fryers passed interlock test at the prior annual inspection."
+    },
+    {
+      "id": "FR8",
+      "title": "November defect-order status search",
+      "performed_at": "2026-11-09",
+      "available_at": "2026-11-09",
+      "system_id": "F2",
+      "kind": "register_extract",
+      "note": "Order F-318. Inspector checked the release register on November 9. No signed discharge-interlock retest or order closure had been filed.",
+      "attachment": true
+    }
+  ],
+  "D17": [
+    {
+      "id": "I41",
+      "available_at": "2026-11-01",
+      "performed_at": "2026-11-01",
+      "system_id": "F1",
+      "kind": "inspection",
+      "note": "Active grill and fryer line F1. Failed wet-chemical actuation. Work request W21 assigned. Equipment map filed with inspection.",
+      "control": "fail",
+      "title": "Annual inspection and failed actuation notice",
+      "references": [
+        "inspections:DI4",
+        "service-records:W21"
+      ]
+    },
+    {
+      "id": "DI4",
+      "title": "Tagged appliance and zone schedule",
+      "available_at": "2026-11-01",
+      "performed_at": "2026-11-01",
+      "system_id": "F1",
+      "kind": "equipment_map",
+      "note": "FR-17 fryer and GR-17 grill are in zone F1. Prep-room system P2 is a separate circuit.",
+      "attachment": true
+    },
+    {
+      "id": "DI0",
+      "title": "Previous annual kitchen inspection",
+      "available_at": "2025-10-20",
+      "performed_at": "2025-10-20",
+      "system_id": "F1",
+      "kind": "inspection",
+      "note": "F1 passed last year. Drawing shows a separate prep-room zone P2."
+    },
+    {
+      "id": "DZ8",
+      "title": "Suppression zone permit register",
+      "performed_at": "2026-10-22",
+      "available_at": "2026-10-22",
+      "system_id": "P2",
+      "kind": "register_extract",
+      "note": "Prep-room alteration application covers P2 only. Fryer and grill F1 were outside the permitted work.",
+      "attachment": true
+    }
+  ]
+}

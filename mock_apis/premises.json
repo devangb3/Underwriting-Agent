@@ -1,0 +1,20 @@
+[
+  {
+    "id": "B12",
+    "insured_id": "INS-B12",
+    "address": "12 Example Lane, Suite B",
+    "restaurant": "Juniper Oven Bakery"
+  },
+  {
+    "id": "F24",
+    "insured_id": "INS-F24",
+    "address": "24 Example Lane",
+    "restaurant": "Copper Basket Takeaway"
+  },
+  {
+    "id": "D17",
+    "insured_id": "INS-D17",
+    "address": "17 Example Lane",
+    "restaurant": "Maple Diner"
+  }
+]
