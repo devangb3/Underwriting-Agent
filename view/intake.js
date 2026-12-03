@@ -62,8 +62,9 @@ function chooseFile(files) {
   } else {
     showStatus("error");
     displayFile(file);
+    return;
   }
-  fileInput.value = "";
+  displayFile(null);
 }
 
 function encodeFile(file) {

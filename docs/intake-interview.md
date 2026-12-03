@@ -12,7 +12,7 @@ Plain text and UTF-8 text files use a standard text request. Images use an image
 
 The downloaded JSON includes the restaurant details, reported incidents, and suppression repair details when relevant. An uploaded service record can supply a reported date. Verification and coverage recommendations happen in later stages; the browser demo stops at intake so a person can review the handoff first.
 
-Incident accounts accept free text, including multiple events, statements of no prior losses, and later clarifications. The CLI demo refers these accounts for review because its automated scoring only covers fryer suppression.
+The model returns a revised account and its position in the current draft when the applicant corrects or clarifies a specific incident. Intake validates that position and replaces the earlier account before adding new incidents. When a typed correction withdraws an exact suppression repair date, intake records whether the date is unknown or still needs to be supplied. The CLI demo refers incident accounts for review because its automated scoring only covers fryer suppression.
 
 ## Shared fields for B12, F24, and D17
 

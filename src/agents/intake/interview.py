@@ -126,7 +126,9 @@ def advance_intake(
         ensure_ascii=False,
     )
     try:
-        turn = extract_turn(context, model, document)
+        turn = extract_turn(
+            context, model, document, incident_count=len(draft.incidents)
+        )
     except ModelOutputError as error:
         question = next_question(draft, model, previous_question, error.issues)
         if question is None:
@@ -144,6 +146,9 @@ def advance_intake(
 
     direct_reply = document is None and document_text is None
     answered = previous_question.field if direct_reply and previous_question else None
+    incidents = list(draft.incidents)
+    for update in turn.incident_updates:
+        incidents[update.index] = update.account
     property_details = dict(draft.property_details)
     for item in turn.property_details:
         existing = property_details.get(item.field, Claim())
@@ -154,8 +159,13 @@ def advance_intake(
         _merge_claim(
             draft.restaurant, name, resolves_conflict=answered == "restaurant"
         ),
-        _merge_repair(draft.repair, repair, resolves_conflict=answered == "repair"),
-        tuple(dict.fromkeys((*draft.incidents, *turn.incidents))),
+        _merge_repair(
+            draft.repair,
+            repair,
+            direct_reply=direct_reply,
+            resolves_conflict=answered == "repair",
+        ),
+        tuple(dict.fromkeys((*incidents, *turn.incidents))),
         property_details,
     )
     return updated, next_question(updated, model, previous_question)
@@ -191,10 +201,17 @@ def _merge_claim(
 
 
 def _merge_repair(
-    claim: Claim, incoming: str | None, *, resolves_conflict: bool
+    claim: Claim, incoming: str | None, *, direct_reply: bool, resolves_conflict: bool
 ) -> Claim:
     if incoming is None:
         return claim
+    if (
+        direct_reply
+        and incoming in (UNKNOWN, DATE_NEEDED)
+        and claim.value is not None
+        and claim.value not in REPAIR_LABELS
+    ):
+        return Claim(incoming)
     if claim.alternative is None:
         if claim.value in (None, UNKNOWN) or (
             claim.value == DATE_NEEDED and incoming != NOT_REPAIRED

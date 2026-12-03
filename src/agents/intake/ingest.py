@@ -22,7 +22,11 @@ class IntakeModel(StructuredModel, Protocol):
 
 
 def extract_turn(
-    context: str, model: IntakeModel, document: ModelDocument | None
+    context: str,
+    model: IntakeModel,
+    document: ModelDocument | None,
+    *,
+    incident_count: int,
 ) -> IntakeTurnClaims:
     def read(text: str) -> Completion:
         if document is None:
@@ -38,4 +42,6 @@ def extract_turn(
             response_model=IntakeTurnClaims,
         )
 
-    return validated_reply(IntakeTurnClaims, context, read)
+    return validated_reply(
+        IntakeTurnClaims, context, read, {"incident_count": incident_count}
+    )

@@ -56,13 +56,13 @@ class StubModel:
 
 def test_repair_date_followup_uses_current_question() -> None:
     model = StubModel(
-        '{"action": "collect", "restaurant": "Maple Diner", "property_details": [], "incidents": [], "repair": "date_needed"}'
+        '{"action": "collect", "restaurant": "Maple Diner", "property_details": [], "incidents": [], "incident_updates": [], "repair": "date_needed"}'
     )
 
     first, question = advance_intake(
         Draft(), "I own Maple Diner and the system was repaired.", model
     )
-    model.content = '{"action": "collect", "restaurant": null, "property_details": [], "incidents": [], "repair": "2026-11-10"}'
+    model.content = '{"action": "collect", "restaurant": null, "property_details": [], "incidents": [], "incident_updates": [], "repair": "2026-11-10"}'
     model.followup = '{"field":"premises","text":"Which location?"}'
     final, final_question = advance_intake(
         first, "November 10, 2026", model, previous_question=question
@@ -95,7 +95,7 @@ def test_repair_date_followup_uses_current_question() -> None:
 
 def test_attachment_can_answer_repair_before_restaurant_name() -> None:
     model = StubModel(
-        '{"action": "collect", "restaurant": null, "property_details": [], "incidents": [], "repair": "2026-11-10"}'
+        '{"action": "collect", "restaurant": null, "property_details": [], "incidents": [], "incident_updates": [], "repair": "2026-11-10"}'
     )
     document = ModelDocument("service.pdf", "application/pdf", b"%PDF-1.5")
 
@@ -115,7 +115,7 @@ def test_attachment_can_answer_repair_before_restaurant_name() -> None:
 def test_conflicting_upload_prompts_for_applicant_confirmation() -> None:
     original = Draft(Claim("Maple Diner"), Claim("2026-11-10"))
     model = StubModel(
-        '{"action": "collect", "restaurant": null, "property_details": [], "incidents": [], "repair": "2026-11-12"}'
+        '{"action": "collect", "restaurant": null, "property_details": [], "incidents": [], "incident_updates": [], "repair": "2026-11-12"}'
     )
 
     conflict, question = advance_intake(
@@ -145,6 +145,7 @@ def test_explicit_repair_answers_allow_equipment_followup(answer: str) -> None:
                 "restaurant": None,
                 "property_details": [],
                 "incidents": [],
+                "incident_updates": [],
                 "repair": answer,
             }
         )
@@ -162,10 +163,48 @@ def test_explicit_repair_answers_allow_equipment_followup(answer: str) -> None:
 
 
 @pytest.mark.parametrize(
+    ("message", "repair", "question"),
+    [
+        (
+            "Correction: I don't know the repair date.",
+            "unknown",
+            Question(PropertyField.PREMISES, "Which site?"),
+        ),
+        (
+            "Correction: it was repaired, but I haven't provided the date yet.",
+            "date_needed",
+            Question("repair", "When was it repaired?"),
+        ),
+    ],
+)
+def test_applicant_can_retract_previously_reported_repair_date(
+    message: str, repair: str, question: Question
+) -> None:
+    draft = Draft(Claim("Maple Diner"), Claim("2026-11-10"))
+    model = StubModel(
+        json.dumps(
+            {
+                "action": "collect",
+                "restaurant": None,
+                "property_details": [],
+                "incidents": [],
+                "incident_updates": [],
+                "repair": repair,
+            }
+        ),
+        followup=json.dumps({"field": question.field, "text": question.text}),
+    )
+
+    revised, followup = advance_intake(draft, message, model)
+
+    assert (revised.repair, followup) == (Claim(repair), question)
+
+
+@pytest.mark.parametrize(
     "response",
     [
         "{}",
-        '{"action": "collect", "restaurant": null, "property_details": [], "incidents": [], "repair": "11/10"}',
+        '{"action": "collect", "restaurant": null, "property_details": [], "incidents": [], "incident_updates": [], "repair": "11/10"}',
     ],
 )
 def test_invalid_model_output_does_not_change_draft(response: str) -> None:
@@ -189,7 +228,7 @@ def test_invalid_model_output_does_not_change_draft(response: str) -> None:
 
 def test_later_unanswered_fields_preserve_existing_claims() -> None:
     model = StubModel(
-        '{"action": "collect", "restaurant": null, "property_details": [], "incidents": [], "repair": null}'
+        '{"action": "collect", "restaurant": null, "property_details": [], "incidents": [], "incident_updates": [], "repair": null}'
     )
     draft = Draft(Claim("Maple Diner"), Claim("2026-11-10"))
 
@@ -230,6 +269,7 @@ def test_water_damage_leads_to_a_property_question() -> None:
                 "restaurant": "Maple Diner",
                 "property_details": [],
                 "incidents": [incident],
+                "incident_updates": [],
                 "repair": None,
             }
         )
@@ -241,6 +281,68 @@ def test_water_damage_leads_to_a_property_question() -> None:
     assert result == (
         Draft(restaurant=Claim("Maple Diner"), incidents=(incident,)),
         Question(PropertyField.PREMISES, "At which premises?"),
+    )
+
+
+def test_incident_correction_replaces_the_target_and_keeps_other_events() -> None:
+    unchanged = "A kitchen fire damaged the hood in July."
+    original = "A burst pipe damaged the dining room on December 1."
+    revised = "A burst pipe damaged the storeroom on December 1."
+    new = "An oven door broke on December 2."
+    draft = Draft(Claim("Maple Diner"), incidents=(unchanged, original))
+    model = StubModel(
+        json.dumps(
+            {
+                "action": "collect",
+                "restaurant": None,
+                "property_details": [],
+                "incidents": [new],
+                "incident_updates": [{"index": 1, "account": revised}],
+                "repair": None,
+            }
+        ),
+        followup='{"field":"premises","text":"Which site?"}',
+    )
+
+    result, _ = advance_intake(
+        draft, "The burst pipe damaged the storeroom. Also, " + new, model
+    )
+
+    assert result.incidents == (unchanged, revised, new)
+
+
+@pytest.mark.parametrize("indexes", [[1], [0, 0], [-1]])
+def test_invalid_incident_update_leaves_the_existing_account_intact(
+    indexes: list[int],
+) -> None:
+    original = "A burst pipe damaged the dining room on December 1."
+    draft = Draft(Claim("Maple Diner"), incidents=(original,))
+    model = StubModel(
+        json.dumps(
+            {
+                "action": "collect",
+                "restaurant": None,
+                "property_details": [],
+                "incidents": [],
+                "incident_updates": [
+                    {"index": index, "account": "The storeroom flooded."}
+                    for index in indexes
+                ],
+                "repair": None,
+            }
+        ),
+        followup='{"field":"premises","text":"Which site?"}',
+    )
+
+    result, question = advance_intake(draft, "The storeroom flooded.", model)
+
+    assert (result, question, len(model.inputs)) == (
+        draft,
+        Question(
+            PropertyField.PREMISES,
+            "I couldn’t reliably read that submission. Which site?",
+        ),
+        3,
     )
 
 
@@ -274,6 +376,7 @@ def test_property_intake_for_documented_cases(
         facts[PropertyField.POST_REPAIR_TEST] = post_test
     response = {
         "action": "collect",
+        "incident_updates": [],
         "restaurant": site,
         "repair": repair,
         "incidents": [],
@@ -314,6 +417,7 @@ def test_image_extraction_corrects_invalid_date_using_original_attachment() -> N
     document = ModelDocument("service.png", "image/png", b"fixture")
     claims = {
         "action": "collect",
+        "incident_updates": [],
         "restaurant": None,
         "repair": "2026-02-30",
         "property_details": [],
@@ -341,7 +445,7 @@ def test_declined_turn_discards_even_populated_claims_and_skips_followup() -> No
     draft = Draft(Claim("Maple Diner"))
     model = StubModel(
         '{"action":"decline","restaurant":null,"repair":null,"property_details":[],'
-        '"incidents":["A diner reports suspected poisoning."]}'
+        '"incidents":["A diner reports suspected poisoning."],"incident_updates":[]}'
     )
 
     with pytest.raises(OutsideIntakeScope) as refusal:

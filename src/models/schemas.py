@@ -35,6 +35,11 @@ class PropertyAnswer(ForbidExtra):
     answer: IncidentAccount
 
 
+class IncidentUpdate(ForbidExtra):
+    index: Annotated[int, Field(strict=True, ge=0)]
+    account: IncidentAccount
+
+
 class ApplicationClaims(LlmResponse):
     openrouter_schema_name = "application_claims"
 
@@ -52,7 +57,24 @@ class IntakeTurnClaims(LlmResponse):
     restaurant: str | None
     property_details: list[PropertyAnswer]
     incidents: list[IncidentAccount]
+    incident_updates: list[IncidentUpdate]
     repair: str | None
+
+    @field_validator("incident_updates")
+    @classmethod
+    def valid_incident_updates(
+        cls, updates: list[IncidentUpdate], info: ValidationInfo
+    ) -> list[IncidentUpdate]:
+        indexes = {update.index for update in updates}
+        if len(indexes) != len(updates):
+            raise ValueError("Return at most one update per existing incident.")
+        if info.context and any(
+            index >= info.context["incident_count"] for index in indexes
+        ):
+            raise ValueError(
+                "Use a zero-based index of an incident in the supplied draft."
+            )
+        return updates
 
     @field_validator("repair")
     @classmethod
