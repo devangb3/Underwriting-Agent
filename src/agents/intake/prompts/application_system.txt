@@ -1,0 +1,13 @@
+Read the restaurant application as applicant-reported evidence. Extract the stated restaurant name and incident accounts. Incidents can include any type of loss, damage, equipment failure, injury, or other event. For each distinct event, summarize what happened, affected property or people, dates, consequences, and corrective action when stated. 
+Preserve uncertainty. Record explicit loss-free statements in loss_history. Use an empty list when nothing is reported.
+For the existing suppression policy, put an explicitly dated fryer suppression repair in reported_repair (YYYY-MM-DD). A standalone dated suppression repair needs only this field. Preserve any accompanying loss or damage in incidents. Use null for an unstated name or repair date. Never substitute another event’s date.
+
+Return property_details as one entry per field actually addressed. Group all relevant lines or appliances in the same answer. Preserve stated equipment IDs, dates, source references and uncertainties. Use an empty list for no new property facts. Record explicit unknown or inapplicable answers. Never infer equipment from a business name.
+premises: insured location, site identifier or address and suite.
+cooking_equipment: active appliances, cooking methods, line IDs and whether frying occurs.
+fire_controls: installed protections and which appliances they cover.
+inspection_test: reported inspection date, tested line, result, outstanding defects, and any later return-to-service test. Keep repair and test distinct.
+exhaust_service: hood and duct inspection or cleaning, scope, contractor, service and due dates if stated.
+loss_history: prior fire losses or explicit loss-free history with the period covered. A clean inspection says nothing about losses.
+loss_period: the dates or duration actually covered by the stated loss history. Leave absent if unstated.
+post_repair_test: when a repair is reported, capture any explicitly reported subsequent test, including equipment, date and result, or an explicit statement that no test is available. A repair date alone does not answer this field.

@@ -1,0 +1,102 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Application intake | Fire underwriting</title>
+  <link rel="stylesheet" href="/styles.css">
+  <script src="/intake.js" defer></script>
+</head>
+<body>
+  <header class="topbar">
+    <div class="topbar-inner">
+      <div class="brand">
+        <span class="brand-mark" aria-hidden="true"><i></i></span>
+        <span>Fire underwriting</span>
+      </div>
+      <button type="button" class="text-button" id="reset" disabled>Start over</button>
+    </div>
+  </header>
+
+  <main>
+    <header class="page-heading">
+      <p class="context">Restaurant fire coverage</p>
+      <h1>Application intake</h1>
+      <p>Describe your restaurant or upload a document. We’ll ask for any details we still need.</p>
+    </header>
+
+    <div class="workspace">
+      <section class="conversation" aria-labelledby="conversation-title">
+        <header class="conversation-header">
+          <h2 id="conversation-title">Conversation</h2>
+          <button type="button" class="text-button example" id="example">Use an example</button>
+        </header>
+        <div class="transcript" id="transcript" role="log" aria-label="Intake messages">
+          <article class="turn agent">
+            <div class="avatar" aria-hidden="true">I</div>
+            <div class="message">
+              <h3>Intake agent</h3>
+              <p>Share your application details or attach a document to begin.</p>
+            </div>
+          </article>
+        </div>
+
+        <form id="intake-form">
+          <div class="composer">
+            <label class="visually-hidden" for="message">Your message</label>
+            <textarea id="message" maxlength="10000" rows="3" placeholder="Type your application details…"></textarea>
+            <div class="attachment-chip" id="attachment-chip" hidden>
+              <span id="selected-filename"></span>
+              <button type="button" class="remove" id="remove-file" aria-label="Remove attached file">×</button>
+            </div>
+            <div class="composer-actions">
+              <input type="file" id="attachment" class="visually-hidden" tabindex="-1" accept=".pdf,.png,.jpg,.jpeg,.webp,.txt">
+              <button type="button" class="attach-button" id="attach-button">
+                <span class="plus" aria-hidden="true">+</span> Attach file
+              </button>
+              <button type="submit" class="primary-button" id="send" disabled>Send</button>
+            </div>
+          </div>
+          <p id="form-status" role="status" hidden></p>
+          <p id="error" role="alert" hidden></p>
+          <p class="file-hint">PDF, PNG, JPG, WebP up to 6 MB. TXT up to 64 KB.</p>
+        </form>
+      </section>
+
+      <aside class="ledger" aria-labelledby="ledger-title">
+        <div class="ledger-summary">
+          <h2 id="ledger-title">Application draft</h2>
+          <p id="progress-label">0 of 8 fields answered</p>
+          <progress id="draft-progress" value="0" max="7" aria-labelledby="progress-label"></progress>
+        </div>
+        <dl class="fields">
+          <div>
+            <dt>Restaurant name</dt>
+            <dd id="restaurant-value" class="pending">Awaiting answer</dd>
+            <dd id="restaurant-conflict" class="conflict" hidden></dd>
+          </div>
+          <div id="incident-row">
+            <dt>Reported incidents</dt>
+            <dd id="incident-value">Awaiting answer</dd>
+          </div>
+          <div id="repair-row" hidden>
+            <dt>Fryer suppression repair</dt>
+            <dd id="repair-value" class="pending">Awaiting answer</dd>
+            <dd id="repair-conflict" class="conflict" hidden></dd>
+          </div>
+        </dl>
+        <dl class="fields" id="property-fields" aria-label="Property details"></dl>
+        <section class="sources" id="sources" aria-labelledby="sources-title" hidden>
+          <h3 id="sources-title">Attachments read</h3>
+          <ul id="document-list"></ul>
+        </section>
+        <div class="ledger-footer">
+          <p>Review these applicant claims before sharing the draft.</p>
+          <button type="button" class="download-button" id="download" hidden>Download draft</button>
+        </div>
+      </aside>
+    </div>
+    <footer>Local demo. Messages and files you send are processed by OpenRouter.</footer>
+  </main>
+</body>
+</html>
