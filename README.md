@@ -1,8 +1,8 @@
 # Underwriting Insurance Agent
 
-Intake captures a restaurant owner’s claims. Enrichment checks them against dated inspection, contractor, and carrier records and returns a cited report. Risk scoring and recommendation are planned stages described in the [design note](docs/underwriting-design.md).
+Intake captures a restaurant owner’s claims. Enrichment checks them against dated inspection, contractor, and carrier records. The standalone risk agent scores a saved evidence packet using the R1 kitchen fire rubric.
 
-Use Python 3.12 and uv. Set `OPENROUTER_API_KEY` in `.env` for the web workspace or research CLI.
+Use Python 3.12 and uv. Set `OPENROUTER_API_KEY` in `.env` for the web workspace and live agent commands.
 
 ## Run the intake agent
 
@@ -38,3 +38,13 @@ Inspect `trace` in the enrichment report for the model’s tool calls, arguments
 The server exposes `list_premises`, `inspections`, `service_records`, and `loss_runs`. Each evidence tool accepts `catalog=true` to list dated titles, `query` to search the scoped archive, and a `document_ids` list to open selected records. The model chooses which MCP tools to call and supplies their arguments. It sees each result before deciding whether to search further or return its report. The host caps each investigation at 24 model turns and 64 tool calls.
 
 For example, run D17 with the November 11 cutoff and repeat with `--as-of 2026-11-12`. In both reviews the inspection points to a repair job card. On November 11 its field certificate is missing. On November 12 the certificate points to a witness sheet for the fryer and grill. A passing test on the prep-room circuit is available at both cutoffs.
+
+## Run the risk scoring agent
+
+From the repository root, pass a saved packet to the scorer agent.
+
+```sh
+uv run --locked --env-file .env python -m src.agents.risk_scoring examples/risk_scoring/D17.json
+```
+
+The assessment includes findings for cooking, suppression, exhaust, and losses. Each finding lists the cited records and any missing evidence. `possible_points` gives the points for each factor, and `possible_totals` gives the distinct totals for the scenarios the model identified.

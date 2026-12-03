@@ -8,7 +8,9 @@ The intake workspace collects applicant claims and offers a JSON download. Enric
 
 The research agent selects its next lookup after reading the preceding results. The app hosts an MCP client for each investigation. It initializes a Streamable HTTP session, discovers the evidence tools, and invokes them on the local MCP server. The server reads dated JSON fixtures for the directory, inspections, contractor records and carrier loss runs. The host closes the session after collecting evidence. The application can identify a premises by its site ID or address, and the insured name must match the directory. Each completed report retains the source version and records visible at its cutoff.
 
-## What crosses each boundary
+The standalone scorer takes a saved `Case` containing the premises ID, review date, summary, missing documents, and evidence batches. The model receives the summary and a record index, then opens selected records with `get_records`. Python checks that cited IDs were opened and calculates R1 points for each scenario. The returned `Assessment` preserves the factor findings and all distinct possible totals. Passing a live enrichment report into scoring and recording that step’s duration and token usage are pending.
+
+## Planned pipeline handoffs
 
 | Stage | Reads | Produces |
 | --- | --- | --- |
