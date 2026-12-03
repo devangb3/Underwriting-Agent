@@ -4,7 +4,12 @@ version = "0.1.0"
 description = "Restaurant fire underwriting pipeline"
 requires-python = ">=3.12,<3.13"
 dependencies = [
+    "anyio>=4.16,<5",
+    "httpx>=0.29.0",
+    "mcp>=1.30,<2",
     "pydantic>=2.14.4",
+    "pytest-cov>=7.1.0",
+    "uvicorn>=0.55.0",
 ]
 
 [build-system]
@@ -15,11 +20,11 @@ build-backend = "uv_build"
 dev = ["pytest>=8,<10", "ruff>=0.11,<1", "ty"]
 
 [tool.uv.build-backend]
-module-name = "src"
+module-name = ["src", "mock_apis"]
 module-root = ""
 
 [tool.ty.src]
-include = ["src", "tests"]
+include = ["src", "mock_apis", "tests"]
 
 [tool.ruff.lint]
 select = ["E4", "E7", "E9", "F", "I", "B", "UP"]

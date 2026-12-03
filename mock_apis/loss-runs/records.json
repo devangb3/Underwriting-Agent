@@ -1,0 +1,93 @@
+{
+  "B12": [
+    {
+      "id": "BL1",
+      "available_at": "2026-10-31",
+      "carrier": "Example Mutual",
+      "insured_id": "INS-B12",
+      "covered_from": "2024-11-01",
+      "covered_through": "2026-10-31",
+      "occurrences": [],
+      "title": "Current carrier renewal loss run",
+      "note": "No reported occurrences on current contract. Schedule identifies predecessor book for the first year.",
+      "references": [
+        "loss-runs:BL0"
+      ]
+    },
+    {
+      "id": "BL0",
+      "title": "Predecessor carrier archive extract",
+      "insured_id": "INS-B12",
+      "carrier": "Harbor Indemnity",
+      "covered_from": "2023-11-01",
+      "covered_through": "2024-10-31",
+      "available_at": "2026-10-31",
+      "occurrences": [],
+      "note": "No occurrences. Named insured and Suite B endorsement match the renewal.",
+      "attachment": true
+    }
+  ],
+  "F24": [
+    {
+      "id": "FL1",
+      "available_at": "2026-10-31",
+      "carrier": "Example Mutual",
+      "insured_id": "INS-F24",
+      "covered_from": "2023-11-01",
+      "covered_through": "2026-10-31",
+      "occurrences": [
+        {
+          "occurrence_id": "C-118",
+          "loss_date": "2025-03-06",
+          "cause": "smoke investigation",
+          "status": "reopened"
+        }
+      ],
+      "title": "Carrier renewal listing with incident reserve",
+      "note": "One reopened occurrence. Refer to adjuster disposition for final cause.",
+      "references": [
+        "loss-runs:FA1"
+      ]
+    },
+    {
+      "id": "FA1",
+      "title": "Adjuster disposition C-118",
+      "insured_id": "INS-F24",
+      "carrier": "Example Mutual",
+      "covered_from": "2023-11-01",
+      "covered_through": "2026-10-31",
+      "available_at": "2026-10-31",
+      "occurrences": [],
+      "note": "Same occurrence C-118. Steam from dishwasher activated smoke detector. No ignition, heat damage or fire loss. Reopened solely to correct classification.",
+      "attachment": true
+    }
+  ],
+  "D17": [
+    {
+      "id": "L08",
+      "available_at": "2026-10-31",
+      "carrier": "Example Mutual",
+      "insured_id": "INS-D17",
+      "covered_from": "2025-05-01",
+      "covered_through": "2026-10-31",
+      "occurrences": [],
+      "title": "Current carrier renewal run",
+      "note": "Current carrier lists no reported fire occurrences since transfer. Prior policy on file.",
+      "references": [
+        "loss-runs:DL7"
+      ]
+    },
+    {
+      "id": "DL7",
+      "title": "Pre-transfer policy loss run",
+      "insured_id": "INS-D17",
+      "carrier": "Harbor Indemnity",
+      "covered_from": "2023-11-01",
+      "covered_through": "2025-04-30",
+      "available_at": "2026-10-31",
+      "occurrences": [],
+      "note": "No reported occurrences for D17 at 17 Example Lane. Policy transferred May 1, 2025.",
+      "attachment": true
+    }
+  ]
+}

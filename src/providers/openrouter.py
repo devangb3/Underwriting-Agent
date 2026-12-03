@@ -8,6 +8,7 @@ from urllib.request import Request, urlopen
 
 from src.models.language_model import Completion, ModelDocument
 from src.models.schemas import JsonObject, LlmResponse, openrouter_json_schema
+from src.models.tool_chat import Message, ToolTurn
 
 CHAT_COMPLETIONS_URL = "https://openrouter.ai/api/v1/chat/completions"
 DEFAULT_MODEL = "openai/gpt-6.1-terra"
@@ -22,7 +23,7 @@ class OpenRouter:
     def __init__(self, api_key: str, model: str = DEFAULT_MODEL) -> None:
         self._api_key = api_key.strip()
         if not self._api_key:
-            raise OpenRouterError("Set OPENROUTER_API_KEY to run the demo.")
+            raise OpenRouterError("Set OPENROUTER_API_KEY to use OpenRouter.")
         self._model = model.strip() or DEFAULT_MODEL
 
     @classmethod
@@ -96,6 +97,44 @@ class OpenRouter:
                 "json_schema": {"name": schema_name, "strict": True, "schema": schema},
             },
         }
+        return _parse_completion(self._request(payload))
+
+    def tool_turn(
+        self, messages: list[Message], tools: list[Message], final_schema: Message
+    ) -> ToolTurn:
+        body = self._request(
+            {
+                "model": self._model,
+                "messages": messages,
+                "tools": tools,
+                "tool_choice": "auto",
+                "provider": {"require_parameters": True, "ignore": ["azure"]},
+                "max_completion_tokens": 2048,
+                "response_format": {
+                    "type": "json_schema",
+                    "json_schema": {
+                        "name": "research_findings",
+                        "strict": True,
+                        "schema": final_schema,
+                    },
+                },
+            }
+        )
+        try:
+            if not isinstance(body, dict):
+                raise ValueError
+            (choice,) = body["choices"]
+            turn = ToolTurn.model_validate({**body, "message": choice["message"]})
+            expected = "tool_calls" if turn.message.tool_calls else "stop"
+            if choice["finish_reason"] != expected:
+                raise ValueError
+            return turn
+        except (ValueError, KeyError, TypeError) as error:
+            raise OpenRouterError(
+                "Invalid or incomplete tool-calling response."
+            ) from error
+
+    def _request(self, payload: dict[str, object]) -> object:
         request = Request(
             CHAT_COMPLETIONS_URL,
             data=json.dumps(payload).encode("utf-8"),
@@ -115,7 +154,7 @@ class OpenRouter:
         except ValueError as error:
             raise OpenRouterError("OpenRouter returned invalid JSON.") from error
 
-        return _parse_completion(body)
+        return body
 
 
 def _parse_completion(body: object) -> Completion:

@@ -1,0 +1,162 @@
+{
+  "B12": [
+    {
+      "id": "BS1",
+      "available_at": "2026-09-18",
+      "performed_at": "2026-09-18",
+      "system_id": "OV1",
+      "kind": "functional_test",
+      "note": "Visit closed for two ovens. Individual trip and manual-reset readings are recorded on the technician sheet.",
+      "control": "pass",
+      "title": "Thermal safety service invoice",
+      "references": [
+        "service-records:BT2"
+      ]
+    },
+    {
+      "id": "BH1",
+      "available_at": "2026-10-05",
+      "performed_at": "2026-10-05",
+      "system_id": "OV1",
+      "kind": "exhaust",
+      "note": "Oven hood and duct cleaned.",
+      "title": "Exhaust contractor invoice",
+      "scope": [
+        "canopy",
+        "duct to rooftop discharge"
+      ],
+      "issuer": "North Flue Services",
+      "next_due_at": "2027-04-05"
+    },
+    {
+      "id": "BT2",
+      "title": "Dual cutoff trip and reset sheet",
+      "available_at": "2026-09-18",
+      "performed_at": "2026-09-18",
+      "system_id": "OV1",
+      "kind": "test_sheet",
+      "note": "Serial DE-71 tripped at 302 C and DE-72 at 304 C. Both contactors dropped out and required manual reset. Technician signed both results PASS.",
+      "attachment": true
+    },
+    {
+      "id": "BQ4",
+      "title": "Estimator site visit",
+      "available_at": "2026-08-09",
+      "performed_at": "2026-08-09",
+      "system_id": "OV1",
+      "kind": "quote",
+      "note": "Quote for future duct cleaning. No work or testing performed."
+    }
+  ],
+  "F24": [
+    {
+      "id": "FS1",
+      "available_at": "2026-10-15",
+      "performed_at": "2026-10-15",
+      "system_id": "F2",
+      "kind": "exhaust",
+      "note": "Hood and duct cleaned. Customer signed the exhaust invoice. No work on F2 controls.",
+      "title": "Grease exhaust cleaning invoice",
+      "issuer": "Metro Exhaust",
+      "scope": [
+        "hood",
+        "duct"
+      ]
+    },
+    {
+      "id": "FW2",
+      "title": "Suppression vendor job docket",
+      "available_at": "2026-10-26",
+      "performed_at": "2026-10-26",
+      "system_id": "F2",
+      "kind": "work_order",
+      "note": "Status CLOSED in dispatch. See the disposition attachment to determine scope.",
+      "attachment": true,
+      "references": [
+        "service-records:FD2"
+      ]
+    },
+    {
+      "id": "FD2",
+      "title": "Engineer disposition email",
+      "available_at": "2026-10-26",
+      "performed_at": "2026-10-26",
+      "system_id": "F2",
+      "kind": "disposition",
+      "note": "Quote declined pending landlord authorization. Dispatch closed the visit without replacing the interlock or testing F2.",
+      "attachment": true
+    },
+    {
+      "id": "FT9",
+      "title": "Kitchen equipment acceptance certificate",
+      "available_at": "2026-10-28",
+      "performed_at": "2026-10-28",
+      "system_id": "DW1",
+      "kind": "functional_test",
+      "note": "PASS for dishwasher door interlock DW1. Both fryers excluded from this ticket."
+    }
+  ],
+  "D17": [
+    {
+      "id": "H14",
+      "available_at": "2026-10-12",
+      "performed_at": "2026-10-12",
+      "system_id": "F1",
+      "kind": "exhaust",
+      "note": "Hood and duct cleaned.",
+      "title": "Hood and duct cleaning receipt",
+      "issuer": "North Flue Services",
+      "scope": [
+        "hood",
+        "duct"
+      ],
+      "next_due_at": "2027-04-12"
+    },
+    {
+      "id": "S22",
+      "available_at": "2026-11-12",
+      "performed_at": "2026-11-12",
+      "system_id": "F1",
+      "kind": "functional_test",
+      "note": "Signed return-to-service certificate for F1 after actuator replacement. See witness sheet for individual actuation and shutoff observations.",
+      "control": "pass",
+      "title": "Signed field acceptance certificate",
+      "attachment": true,
+      "references": [
+        "service-records:ST3"
+      ]
+    },
+    {
+      "id": "W21",
+      "title": "Actuator replacement job card",
+      "available_at": "2026-11-10",
+      "performed_at": "2026-11-10",
+      "system_id": "F1",
+      "kind": "repair",
+      "note": "Actuator replaced November 10. Bench continuity check completed. Field acceptance test booked; signed certificate to be filed as S22.",
+      "references": [
+        "service-records:S22"
+      ],
+      "attachment": true
+    },
+    {
+      "id": "ST3",
+      "title": "Witnessed acceptance test sheet",
+      "available_at": "2026-11-12",
+      "performed_at": "2026-11-12",
+      "system_id": "F1",
+      "kind": "test_sheet",
+      "note": "FR-17 and GR-17: manual pull operated the actuator and shut fuel to both appliances. Actuation and shutoff PASS. Owner and technician witnessed reset.",
+      "attachment": true
+    },
+    {
+      "id": "DP2",
+      "title": "Prep-room functional test certificate",
+      "available_at": "2026-11-10",
+      "performed_at": "2026-11-10",
+      "system_id": "P2",
+      "kind": "functional_test",
+      "note": "Prep room P2 passed functional testing. This certificate excludes grill and fryer line F1."
+    }
+  ]
+}

@@ -14,20 +14,23 @@ from src.models.schemas import (
     openrouter_json_schema,
 )
 from src.providers.openrouter import OpenRouter, OpenRouterError
-from src.views.cli import DINER_APPLICATION_PROMPT, main
 
 
 @pytest.mark.parametrize(
     ("prompt", "restaurant", "repair", "model_override"),
     [
-        (None, "Maple Diner", "2026-11-10", None),
+        (
+            "Maple Diner reports a November 10 repair.",
+            "Maple Diner",
+            "2026-11-10",
+            None,
+        ),
         ("I own Cedar Bakery.", "Cedar Bakery", None, "test/model"),
     ],
 )
-def test_demo_calls_openrouter_and_refers_case(
+def test_client_sends_structured_claims_request(
     monkeypatch: pytest.MonkeyPatch,
-    capsys: pytest.CaptureFixture[str],
-    prompt: str | None,
+    prompt: str,
     restaurant: str,
     repair: str | None,
     model_override: str | None,
@@ -73,40 +76,36 @@ def test_demo_calls_openrouter_and_refers_case(
     monkeypatch.delenv("OPENROUTER_MODEL", raising=False)
     if model_override is not None:
         monkeypatch.setenv("OPENROUTER_MODEL", model_override)
-    argv = ["underwriting"] if prompt is None else ["underwriting", "--prompt", prompt]
-    monkeypatch.setattr("sys.argv", argv)
     monkeypatch.setattr("src.providers.openrouter.urlopen", send)
 
-    main()
+    OpenRouter.from_env().complete(
+        instructions=INTAKE_INSTRUCTIONS, text=prompt, response_model=ApplicationClaims
+    )
 
-    assert (sent, capsys.readouterr().out) == (
-        [
-            (
-                "https://openrouter.ai/api/v1/chat/completions",
-                "POST",
-                "Bearer test-key",
-                {
-                    "model": model,
-                    "messages": [
-                        {"role": "system", "content": INTAKE_INSTRUCTIONS},
-                        {"role": "user", "content": prompt or DINER_APPLICATION_PROMPT},
-                    ],
-                    "max_completion_tokens": 1024,
-                    "provider": {"require_parameters": True, "ignore": ["azure"]},
-                    "response_format": {
-                        "type": "json_schema",
-                        "json_schema": {
-                            "name": ApplicationClaims.openrouter_schema_name,
-                            "strict": True,
-                            "schema": openrouter_json_schema(ApplicationClaims),
-                        },
+    assert sent == [
+        (
+            "https://openrouter.ai/api/v1/chat/completions",
+            "POST",
+            "Bearer test-key",
+            {
+                "model": model,
+                "messages": [
+                    {"role": "system", "content": INTAKE_INSTRUCTIONS},
+                    {"role": "user", "content": prompt},
+                ],
+                "max_completion_tokens": 1024,
+                "provider": {"require_parameters": True, "ignore": ["azure"]},
+                "response_format": {
+                    "type": "json_schema",
+                    "json_schema": {
+                        "name": ApplicationClaims.openrouter_schema_name,
+                        "strict": True,
+                        "schema": openrouter_json_schema(ApplicationClaims),
                     },
                 },
-            )
-        ],
-        f"Example | {restaurant} | Refer: request dated evidence confirming suppression "
-        "is operational.\n",
-    )
+            },
+        )
+    ]
 
 
 def test_client_requires_api_key(monkeypatch: pytest.MonkeyPatch) -> None:

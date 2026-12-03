@@ -23,7 +23,7 @@ All four agents use models through Foundry, defaulting to GPT 6.1 Terra. Any sta
 
 ## Cases that demonstrate the design
 
-| Application | Key evidence | Expected outcome under demo policy |
+| Application | Key evidence | Expected outcome under proposed policy |
 | --- | --- | --- |
 | Bakery | Current inspections confirm declared controls; no prior fire losses. | Approve. |
 | Fryer-heavy restaurant | Inspection shows an inoperative suppression system, triggering a policy exclusion. | Deny and cite the exclusion. |

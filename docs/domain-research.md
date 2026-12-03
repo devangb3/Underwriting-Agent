@@ -47,15 +47,15 @@ The workflow uses explicit message passing. Each handoff carries the case ID, re
 
 ## Three mock enrichment APIs
 
-Use three read-only, fixture-backed operations. The same inputs and fixture version must always return the same dated records. Local functions are enough for the first milestone; an HTTP wrapper can be added later to show network behavior.
+Use three read-only, fixture-backed operations. The same inputs and fixture version must always return the same dated records. The local MCP server exposes these operations over Streamable HTTP alongside a premises directory.
 
 | Operation | Request | Returned fields |
 | --- | --- | --- |
-| `GET /v1/inspections` | `premises_id`, `as_of` | `inspection_id`, `observed_at`, `available_at`, `suite`, `appliance_ids`, `cooking_methods`, observation text, `defect_type`, `order_id`, and closure status if relevant |
-| `GET /v1/service-records` | `premises_id`, `as_of`, optional `system_id` | `document_id`, `provider_id`, `available_at`, `performed_at`, `service_kind`, `system_id`, `appliance_ids`, work description, `functional_test_result`, `next_due_at`, optional `related_defect_id` |
-| `GET /v1/loss-runs` | `insured_id`, `premises_id`, `from`, `through`, `as_of` | reporting carrier, covered periods, valuation date, unique occurrence IDs, cause, loss date, and status (return covered periods even with zero claims) |
+| `inspections` | `premises_id`, `as_of` | `inspection_id`, `observed_at`, `available_at`, `suite`, `appliance_ids`, `cooking_methods`, observation text, `defect_type`, `order_id`, and closure status if relevant |
+| `service_records` | `premises_id`, `as_of`, optional `system_id` | `document_id`, `provider_id`, `available_at`, `performed_at`, `service_kind`, `system_id`, `appliance_ids`, work description, `functional_test_result`, `next_due_at`, optional `related_defect_id` |
+| `loss_runs` | `insured_id`, `premises_id`, `covered_from`, `covered_through`, `as_of` | reporting carrier, covered periods, valuation date, unique occurrence IDs, cause, loss date, and status (return covered periods even with zero claims) |
 
-Every response includes the fixture version, provider, and searched premises, and only returns records available by the review cutoff (`as_of`). Return `200` with an empty list for a valid search with no records, `404` for an unknown ID, and a retryable `503` or timeout when a source is down. An empty loss list counts as zero losses only when covered periods are complete. A missing service record is an evidence gap. An outage that exhausts retries triggers a technical escalation recording the source and attempt count.
+Every response includes the fixture version, provider, and searched premises, and only returns records available by the review cutoff (`as_of`). A valid search can return an empty records list. Unknown premises and insured IDs yield MCP tool errors. Transport failures trigger a reconnect and one retry. An empty loss list counts as zero losses only when covered periods are complete. A missing service record is an evidence gap. An outage that exhausts retries triggers a technical escalation recording the source and attempt count.
 
 **Dated follow-up for diner D17.** The application states “The fryer line was repaired October 12.” Inspection I41 (October 5) shows failed suppression on line F1. Service record H14 (October 13) shows hood and duct cleaning. Loss run L08 shows zero fires over three full years. At the October 15 cutoff, H14 clears exhaust maintenance, but the repair is still unverified. On October 18, contractor certificate S22 arrives showing a passing functional test on D17/F1 on October 17. A new review uses S22, while replaying October 15 must still produce the original referral.
 
