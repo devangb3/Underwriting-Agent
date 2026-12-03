@@ -1,0 +1,164 @@
+{
+  "premises_id": "F24",
+  "as_of": "2026-11-11",
+  "evidence": [
+    {
+      "provider": "inspections",
+      "fixture_version": "demo",
+      "premises_id": "F24",
+      "as_of": "2026-11-11",
+      "records": [
+        {
+          "id": "FI1",
+          "available_at": "2026-10-03",
+          "performed_at": "2026-10-03",
+          "system_id": "F2",
+          "kind": "inspection",
+          "note": "Both active fryers share F2. During actuation the discharge interlock failed. Defect served on operator; disposition recorded on order docket.",
+          "control": "fail",
+          "title": "Discharge-interlock defect inspection",
+          "issuer": "District fire inspection bureau",
+          "references": [
+            "inspections:FO2",
+            "service-records:FW2"
+          ]
+        },
+        {
+          "id": "FO2",
+          "title": "Defect order docket",
+          "available_at": "2026-10-30",
+          "performed_at": "2026-10-30",
+          "system_id": "F2",
+          "kind": "order",
+          "note": "Order F-318 remains open. Contractor attendance alone does not satisfy closure; a witnessed retest and signed release are required.",
+          "attachment": true
+        },
+        {
+          "id": "FI0",
+          "title": "Prior annual interlock inspection",
+          "available_at": "2025-10-03",
+          "performed_at": "2025-10-03",
+          "system_id": "F2",
+          "kind": "inspection",
+          "note": "Both fryers passed interlock test at the prior annual inspection."
+        },
+        {
+          "id": "FR8",
+          "title": "November defect-order status search",
+          "performed_at": "2026-11-09",
+          "available_at": "2026-11-09",
+          "system_id": "F2",
+          "kind": "register_extract",
+          "note": "Order F-318. Inspector checked the release register on November 9. No signed discharge-interlock retest or order closure had been filed.",
+          "attachment": true
+        }
+      ]
+    },
+    {
+      "provider": "service-records",
+      "fixture_version": "demo",
+      "premises_id": "F24",
+      "as_of": "2026-11-11",
+      "records": [
+        {
+          "id": "FS1",
+          "available_at": "2026-10-15",
+          "performed_at": "2026-10-15",
+          "system_id": "F2",
+          "kind": "exhaust",
+          "note": "Hood and duct cleaned. Customer signed the exhaust invoice. No work on F2 controls.",
+          "title": "Grease exhaust cleaning invoice",
+          "issuer": "Metro Exhaust",
+          "scope": [
+            "hood",
+            "duct"
+          ]
+        },
+        {
+          "id": "FW2",
+          "title": "Suppression vendor job docket",
+          "available_at": "2026-10-26",
+          "performed_at": "2026-10-26",
+          "system_id": "F2",
+          "kind": "work_order",
+          "note": "Status CLOSED in dispatch. See the disposition attachment to determine scope.",
+          "attachment": true,
+          "references": [
+            "service-records:FD2"
+          ]
+        },
+        {
+          "id": "FD2",
+          "title": "Engineer disposition email",
+          "available_at": "2026-10-26",
+          "performed_at": "2026-10-26",
+          "system_id": "F2",
+          "kind": "disposition",
+          "note": "Quote declined pending landlord authorization. Dispatch closed the visit without replacing the interlock or testing F2.",
+          "attachment": true
+        },
+        {
+          "id": "FT9",
+          "title": "Kitchen equipment acceptance certificate",
+          "available_at": "2026-10-28",
+          "performed_at": "2026-10-28",
+          "system_id": "DW1",
+          "kind": "functional_test",
+          "note": "PASS for dishwasher door interlock DW1. Both fryers excluded from this ticket."
+        }
+      ]
+    },
+    {
+      "provider": "loss-runs",
+      "fixture_version": "demo",
+      "premises_id": "F24",
+      "as_of": "2026-11-11",
+      "records": [
+        {
+          "id": "FL1",
+          "available_at": "2026-10-31",
+          "carrier": "Example Mutual",
+          "insured_id": "INS-F24",
+          "covered_from": "2023-11-01",
+          "covered_through": "2026-10-31",
+          "occurrences": [
+            {
+              "occurrence_id": "C-118",
+              "loss_date": "2025-03-06",
+              "cause": "smoke investigation",
+              "status": "reopened"
+            }
+          ],
+          "title": "Carrier renewal listing with incident reserve",
+          "note": "One reopened occurrence. Refer to adjuster disposition for final cause.",
+          "references": [
+            "loss-runs:FA1"
+          ]
+        },
+        {
+          "id": "FA1",
+          "title": "Adjuster disposition C-118",
+          "insured_id": "INS-F24",
+          "carrier": "Example Mutual",
+          "covered_from": "2023-11-01",
+          "covered_through": "2026-10-31",
+          "available_at": "2026-10-31",
+          "occurrences": [],
+          "note": "Same occurrence C-118. Steam from dishwasher activated smoke detector. No ignition, heat damage or fire loss. Reopened solely to correct classification.",
+          "attachment": true
+        }
+      ]
+    }
+  ],
+  "summary": {
+    "findings": "Active fryer line F2 with reported failed test. Check work disposition and incident classification.",
+    "evidence_ids": [
+      "FI1",
+      "FS1",
+      "FL1"
+    ],
+    "open_questions": []
+  },
+  "missing_documents": [],
+  "trace": []
+}

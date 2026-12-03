@@ -1,0 +1,69 @@
+"""Standalone evidence inspection and structured risk assessment."""
+
+import json
+from pathlib import Path
+
+from src.agents.risk_scoring.records import Case, ReadRequest, RecordStore
+from src.agents.risk_scoring.rubric import Assessment, Findings, calculate
+from src.models.tool_chat import Message, ToolModel
+from src.providers.openrouter import OpenRouterError
+
+PROMPT = Path(__file__).parent / "prompts" / "score.txt"
+TOOL: Message = {
+    "type": "function",
+    "function": {
+        "name": "get_records",
+        "description": "Open case records by their indexed IDs.",
+        "parameters": ReadRequest.model_json_schema(),
+    },
+}
+
+
+class ScoringError(RuntimeError):
+    """The case needs review after the bounded scoring attempt."""
+
+
+def score_risk(case: Case, model: ToolModel) -> Assessment:
+    store = RecordStore(case)
+    request = case.model_dump(mode="json", exclude={"evidence"})
+    request["record_index"] = store.index
+    messages: list[Message] = [
+        {"role": "system", "content": PROMPT.read_text()},
+        {"role": "user", "content": json.dumps(request)},
+    ]
+    retried = False
+    for _ in range(10):
+        try:
+            message = model.tool_turn(
+                messages, [TOOL], Findings.model_json_schema()
+            ).message
+        except (OpenRouterError, TimeoutError) as error:
+            if retried:
+                raise ScoringError("Risk scoring unavailable after retry.") from error
+            retried = True
+            continue
+        messages.append(message.model_dump(exclude_unset=True))
+        if not message.tool_calls:
+            try:
+                findings = Findings.model_validate_json(message.content or "")
+                return calculate(case.premises_id, case.as_of, findings, store.opened)
+            except ValueError as error:
+                if retried:
+                    raise ScoringError("Risk assessment failed validation.") from error
+                retried = True
+                messages.append({"role": "user", "content": str(error)})
+                continue
+        for call in message.tool_calls:
+            try:
+                if call.function.name != "get_records":
+                    raise ValueError("Unknown scoring tool.")
+                rows = store.get_records(
+                    ReadRequest.model_validate_json(call.function.arguments)
+                )
+                content = json.dumps([r.model_dump(mode="json") for r in rows])
+            except ValueError as error:
+                content = json.dumps({"error": str(error)})
+            messages.append(
+                {"role": "tool", "tool_call_id": call.id, "content": content}
+            )
+    raise ScoringError("Inspection budget exhausted. Refer for human review.")

@@ -1,0 +1,151 @@
+{
+  "premises_id": "D17",
+  "as_of": "2026-11-11",
+  "evidence": [
+    {
+      "provider": "inspections",
+      "fixture_version": "demo",
+      "premises_id": "D17",
+      "as_of": "2026-11-11",
+      "records": [
+        {
+          "id": "I41",
+          "available_at": "2026-11-01",
+          "performed_at": "2026-11-01",
+          "system_id": "F1",
+          "kind": "inspection",
+          "note": "Active grill and fryer line F1. Failed wet-chemical actuation. Work request W21 assigned. Equipment map filed with inspection.",
+          "control": "fail",
+          "title": "Annual inspection and failed actuation notice",
+          "references": [
+            "inspections:DI4",
+            "service-records:W21"
+          ]
+        },
+        {
+          "id": "DI4",
+          "title": "Tagged appliance and zone schedule",
+          "available_at": "2026-11-01",
+          "performed_at": "2026-11-01",
+          "system_id": "F1",
+          "kind": "equipment_map",
+          "note": "FR-17 fryer and GR-17 grill are in zone F1. Prep-room system P2 is a separate circuit.",
+          "attachment": true
+        },
+        {
+          "id": "DI0",
+          "title": "Previous annual kitchen inspection",
+          "available_at": "2025-10-20",
+          "performed_at": "2025-10-20",
+          "system_id": "F1",
+          "kind": "inspection",
+          "note": "F1 passed last year. Drawing shows a separate prep-room zone P2."
+        },
+        {
+          "id": "DZ8",
+          "title": "Suppression zone permit register",
+          "performed_at": "2026-10-22",
+          "available_at": "2026-10-22",
+          "system_id": "P2",
+          "kind": "register_extract",
+          "note": "Prep-room alteration application covers P2 only. Fryer and grill F1 were outside the permitted work.",
+          "attachment": true
+        }
+      ]
+    },
+    {
+      "provider": "service-records",
+      "fixture_version": "demo",
+      "premises_id": "D17",
+      "as_of": "2026-11-11",
+      "records": [
+        {
+          "id": "H14",
+          "available_at": "2026-10-12",
+          "performed_at": "2026-10-12",
+          "system_id": "F1",
+          "kind": "exhaust",
+          "note": "Hood and duct cleaned.",
+          "title": "Hood and duct cleaning receipt",
+          "issuer": "North Flue Services",
+          "scope": [
+            "hood",
+            "duct"
+          ],
+          "next_due_at": "2027-04-12"
+        },
+        {
+          "id": "W21",
+          "title": "Actuator replacement job card",
+          "available_at": "2026-11-10",
+          "performed_at": "2026-11-10",
+          "system_id": "F1",
+          "kind": "repair",
+          "note": "Actuator replaced November 10. Bench continuity check completed. Field acceptance test booked; signed certificate to be filed as S22.",
+          "references": [
+            "service-records:S22"
+          ],
+          "attachment": true
+        },
+        {
+          "id": "DP2",
+          "title": "Prep-room functional test certificate",
+          "available_at": "2026-11-10",
+          "performed_at": "2026-11-10",
+          "system_id": "P2",
+          "kind": "functional_test",
+          "note": "Prep room P2 passed functional testing. This certificate excludes grill and fryer line F1."
+        }
+      ]
+    },
+    {
+      "provider": "loss-runs",
+      "fixture_version": "demo",
+      "premises_id": "D17",
+      "as_of": "2026-11-11",
+      "records": [
+        {
+          "id": "L08",
+          "available_at": "2026-10-31",
+          "carrier": "Example Mutual",
+          "insured_id": "INS-D17",
+          "covered_from": "2025-05-01",
+          "covered_through": "2026-10-31",
+          "occurrences": [],
+          "title": "Current carrier renewal run",
+          "note": "Current carrier lists no reported fire occurrences since transfer. Prior policy on file.",
+          "references": [
+            "loss-runs:DL7"
+          ]
+        },
+        {
+          "id": "DL7",
+          "title": "Pre-transfer policy loss run",
+          "insured_id": "INS-D17",
+          "carrier": "Harbor Indemnity",
+          "covered_from": "2023-11-01",
+          "covered_through": "2025-04-30",
+          "available_at": "2026-10-31",
+          "occurrences": [],
+          "note": "No reported occurrences for D17 at 17 Example Lane. Policy transferred May 1, 2025.",
+          "attachment": true
+        }
+      ]
+    }
+  ],
+  "summary": {
+    "findings": "Active fryer F1 failed inspection. Owner reports actuator replacement. Check for matching acceptance test.",
+    "evidence_ids": [
+      "I41",
+      "H14",
+      "L08"
+    ],
+    "open_questions": [
+      "Is there a passing field acceptance test for F1?"
+    ]
+  },
+  "missing_documents": [
+    "service-records:S22"
+  ],
+  "trace": []
+}
