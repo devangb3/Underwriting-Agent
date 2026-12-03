@@ -1,0 +1,171 @@
+{
+  "premises_id": "B12",
+  "as_of": "2026-11-11",
+  "evidence": [
+    {
+      "provider": "inspections",
+      "fixture_version": "demo",
+      "premises_id": "B12",
+      "as_of": "2026-11-11",
+      "records": [
+        {
+          "id": "BI1",
+          "available_at": "2026-09-18",
+          "performed_at": "2026-09-18",
+          "system_id": "OV1",
+          "kind": "inspection",
+          "note": "Observed two electric deck ovens. No fryer in Suite B. Panel schedule lists OV1; bakery and adjacent tenant share a street number. Verify equipment tags against the occupancy amendment.",
+          "control": "pass",
+          "title": "Annual equipment survey, Suite B",
+          "issuer": "District fire inspection bureau",
+          "references": [
+            "inspections:BA2",
+            "service-records:BS1"
+          ]
+        },
+        {
+          "id": "BA2",
+          "title": "Occupancy amendment and appliance schedule",
+          "available_at": "2026-07-21",
+          "performed_at": "2026-07-21",
+          "system_id": "OV1",
+          "kind": "amendment",
+          "note": "Suite B serials DE-71 and DE-72 replaced the gas rack oven. Fryer on the 2024 drawing belongs to Suite A.",
+          "attachment": true,
+          "references": [
+            "inspections:BP4"
+          ]
+        },
+        {
+          "id": "BP4",
+          "title": "2024 shared building floor plan",
+          "available_at": "2024-06-12",
+          "performed_at": "2024-06-12",
+          "system_id": "BUILDING",
+          "kind": "plan",
+          "note": "One fryer marked near party wall. Tenant boundaries omitted on this revision.",
+          "attachment": true
+        },
+        {
+          "id": "BI0",
+          "title": "Pre-conversion oven inspection",
+          "available_at": "2025-09-06",
+          "performed_at": "2025-09-06",
+          "system_id": "GAS1",
+          "kind": "inspection",
+          "note": "Gas rack oven operating in Suite B at inspection. Next annual review due after fit-out."
+        },
+        {
+          "id": "BO8",
+          "title": "Tenant occupancy register",
+          "performed_at": "2026-08-01",
+          "available_at": "2026-08-01",
+          "system_id": "OV1",
+          "kind": "register_extract",
+          "note": "Occupancy schedule confirms Suite A operates the fryer concession. Suite B conversion to electric deck ovens completed July 21.",
+          "attachment": true
+        }
+      ]
+    },
+    {
+      "provider": "service-records",
+      "fixture_version": "demo",
+      "premises_id": "B12",
+      "as_of": "2026-11-11",
+      "records": [
+        {
+          "id": "BS1",
+          "available_at": "2026-09-18",
+          "performed_at": "2026-09-18",
+          "system_id": "OV1",
+          "kind": "functional_test",
+          "note": "Visit closed for two ovens. Individual trip and manual-reset readings are recorded on the technician sheet.",
+          "control": "pass",
+          "title": "Thermal safety service invoice",
+          "references": [
+            "service-records:BT2"
+          ]
+        },
+        {
+          "id": "BH1",
+          "available_at": "2026-10-05",
+          "performed_at": "2026-10-05",
+          "system_id": "OV1",
+          "kind": "exhaust",
+          "note": "Oven hood and duct cleaned.",
+          "title": "Exhaust contractor invoice",
+          "scope": [
+            "canopy",
+            "duct to rooftop discharge"
+          ],
+          "issuer": "North Flue Services",
+          "next_due_at": "2027-04-05"
+        },
+        {
+          "id": "BT2",
+          "title": "Dual cutoff trip and reset sheet",
+          "available_at": "2026-09-18",
+          "performed_at": "2026-09-18",
+          "system_id": "OV1",
+          "kind": "test_sheet",
+          "note": "Serial DE-71 tripped at 302 C and DE-72 at 304 C. Both contactors dropped out and required manual reset. Technician signed both results PASS.",
+          "attachment": true
+        },
+        {
+          "id": "BQ4",
+          "title": "Estimator site visit",
+          "available_at": "2026-08-09",
+          "performed_at": "2026-08-09",
+          "system_id": "OV1",
+          "kind": "quote",
+          "note": "Quote for future duct cleaning. No work or testing performed."
+        }
+      ]
+    },
+    {
+      "provider": "loss-runs",
+      "fixture_version": "demo",
+      "premises_id": "B12",
+      "as_of": "2026-11-11",
+      "records": [
+        {
+          "id": "BL1",
+          "available_at": "2026-10-31",
+          "carrier": "Example Mutual",
+          "insured_id": "INS-B12",
+          "covered_from": "2024-11-01",
+          "covered_through": "2026-10-31",
+          "occurrences": [],
+          "title": "Current carrier renewal loss run",
+          "note": "No reported occurrences on current contract. Schedule identifies predecessor book for the first year.",
+          "references": [
+            "loss-runs:BL0"
+          ]
+        },
+        {
+          "id": "BL0",
+          "title": "Predecessor carrier archive extract",
+          "insured_id": "INS-B12",
+          "carrier": "Harbor Indemnity",
+          "covered_from": "2023-11-01",
+          "covered_through": "2024-10-31",
+          "available_at": "2026-10-31",
+          "occurrences": [],
+          "note": "No occurrences. Named insured and Suite B endorsement match the renewal.",
+          "attachment": true
+        }
+      ]
+    }
+  ],
+  "summary": {
+    "findings": "Electric-oven bakery in shared building. Verify tenant schedule, service and predecessor loss history.",
+    "evidence_ids": [
+      "BI1",
+      "BS1",
+      "BL1"
+    ],
+    "open_questions": []
+  },
+  "missing_documents": [],
+  "trace": []
+}
