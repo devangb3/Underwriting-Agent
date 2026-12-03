@@ -1,0 +1,5 @@
+B12
+Juniper Oven Bakery, 12 Example Lane, Suite B.
+We bake bread in two electric deck ovens. We do not fry. Each oven has a high-temperature cutoff.
+Both temperature cutoffs passed a functional test on 2026-09-18. The contractor cleaned the oven hood and duct on 2026-10-05.
+We report no fire losses from 2023-11-01 through 2026-10-31.

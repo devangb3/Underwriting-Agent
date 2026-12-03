@@ -1,0 +1,4 @@
+D17
+Premises: Maple Diner, 17 Example Lane.
+Return-to-service test, 2026-11-12. Following the November 10 actuator replacement, the technician tested line F1. 
+The wet-chemical system actuated successfully and the fuel shutoff operated during the test. Result: PASS.
