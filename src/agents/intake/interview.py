@@ -4,7 +4,7 @@ import json
 from dataclasses import asdict, dataclass, field
 
 from src.agents.intake.agent import parse_repair_date
-from src.agents.intake.errors import IntakeError, ModelOutputError
+from src.agents.intake.errors import IntakeError, ModelOutputError, OutsideIntakeScope
 from src.agents.intake.ingest import IntakeModel, extract_turn
 from src.agents.intake.prompts import load_prompt
 from src.agents.intake.validation import validated_reply
@@ -55,7 +55,6 @@ def repair_label(value: str) -> str:
 def next_question(
     draft: Draft,
     model: StructuredModel,
-    message: str,
     previous_question: Question | None,
     extraction_errors: list[dict[str, object]] | None = None,
 ) -> Question | None:
@@ -86,8 +85,7 @@ def next_question(
     prompt = json.dumps(
         {
             "draft": asdict(draft),
-            "latest_reply": message,
-            "previous_question": previous_question.text if previous_question else None,
+            "previous_field": previous_question.field if previous_question else None,
             "extraction_errors": extraction_errors,
             "unresolved_fields": unresolved,
         },
@@ -130,11 +128,16 @@ def advance_intake(
     try:
         turn = extract_turn(context, model, document)
     except ModelOutputError as error:
-        question = next_question(draft, model, message, previous_question, error.issues)
+        question = next_question(draft, model, previous_question, error.issues)
         if question is None:
             raise
         return draft, Question(
             question.field, f"I couldn’t reliably read that submission. {question.text}"
+        )
+    if turn.action == "decline":
+        raise OutsideIntakeScope(
+            "I can only help with restaurant fire coverage applications. "
+            "I can’t assist with that request."
         )
     name = validate_value("restaurant", turn.restaurant)
     repair = validate_value("repair", turn.repair)
@@ -155,7 +158,7 @@ def advance_intake(
         tuple(dict.fromkeys((*draft.incidents, *turn.incidents))),
         property_details,
     )
-    return updated, next_question(updated, model, message, previous_question)
+    return updated, next_question(updated, model, previous_question)
 
 
 def validate_value(field: Field, value: str | None) -> str | None:

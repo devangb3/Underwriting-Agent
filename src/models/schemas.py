@@ -47,6 +47,8 @@ class ApplicationClaims(LlmResponse):
 class IntakeTurnClaims(LlmResponse):
     openrouter_schema_name = "intake_turn"
 
+    action: Literal["collect", "decline"]
+
     restaurant: str | None
     property_details: list[PropertyAnswer]
     incidents: list[IncidentAccount]

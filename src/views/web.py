@@ -8,7 +8,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from typing import cast
 
-from src.agents.intake.agent import IntakeError
+from src.agents.intake.errors import IntakeError, OutsideIntakeScope
 from src.agents.intake.interview import advance_intake
 from src.providers.openrouter import OpenRouter, OpenRouterError
 from src.views.intake_request import MAX_REQUEST_BYTES, parse_request
@@ -83,6 +83,9 @@ class IntakeHandler(BaseHTTPRequestHandler):
                 document=request.document,
                 document_text=request.document_text,
             )
+        except OutsideIntakeScope as error:
+            self._json(HTTPStatus.OK, {"scope_notice": str(error)})
+            return
         except OpenRouterError as error:
             self._json(HTTPStatus.BAD_GATEWAY, {"error": str(error)})
             return

@@ -34,7 +34,7 @@ function refreshControls() {
   send.disabled = busy || !hasInput;
   send.textContent = busy ? "Reading…" : "Send";
   message.readOnly = busy;
-  reset.disabled = busy || (!draft && !hasInput);
+  reset.disabled = busy || (transcript.children.length === 1 && !hasInput);
   example.disabled = busy || Boolean(draft);
   attach.disabled = busy;
   remove.disabled = busy;
@@ -202,14 +202,18 @@ form.addEventListener("submit", async (event) => {
     });
     const result = await response.json();
     if (!response.ok) throw new Error(result.error ?? "Intake is unavailable. Try again.");
-    draft = result.draft;
-    question = result.question;
     addTurn("applicant", text, file?.name);
-    addTurn("agent", result.question?.text ?? "Your draft is ready. Review the details before downloading it.");
-    if (file) noteDocument(file.name);
-    renderDraft();
+    if (result.scope_notice) {
+      addTurn("agent", result.scope_notice);
+    } else {
+      draft = result.draft;
+      question = result.question;
+      addTurn("agent", result.question?.text ?? "Your draft is ready. Review the details before downloading it.");
+      if (file) noteDocument(file.name);
+      renderDraft();
+      message.placeholder = question ? "Type your reply…" : "Add or correct a detail…";
+    }
     message.value = "";
-    message.placeholder = result.question ? "Type your reply…" : "Add or correct a detail…";
     displayFile(null);
     submitted = true;
   } catch (error) {
