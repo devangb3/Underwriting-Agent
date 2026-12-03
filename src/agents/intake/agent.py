@@ -1,3 +1,4 @@
+import json
 from datetime import date
 
 from src.agents.intake.errors import IntakeError
@@ -9,24 +10,36 @@ from src.models.schemas import ApplicationClaims, load_llm_json
 INTAKE_INSTRUCTIONS = load_prompt("application_system.txt")
 
 
-def intake_agent(raw: Application) -> Application:
-    name = raw.restaurant.strip()
-    if not name:
-        raise ValueError("Restaurant name is required")
-    return Application(name, raw.reported_repair, raw.incidents, raw.property_details)
-
-
 def extract_application(
     narrative: str, model: StructuredModel
 ) -> tuple[Application, Completion]:
     if not narrative.strip():
         raise IntakeError("Application text is required.")
-    completion = model.complete(
-        instructions=INTAKE_INSTRUCTIONS,
-        text=narrative,
-        response_model=ApplicationClaims,
-    )
-    claims = load_llm_json(ApplicationClaims, completion.content)
+    request = narrative
+    for attempt in range(2):
+        completion = model.complete(
+            instructions=INTAKE_INSTRUCTIONS,
+            text=request,
+            response_model=ApplicationClaims,
+        )
+        try:
+            application = application_from_reply(completion.content)
+            return application, completion
+        except IntakeError as error:
+            if attempt:
+                raise
+            request = json.dumps(
+                {
+                    "application": narrative,
+                    "validation_feedback": str(error),
+                    "task": "Correct the extraction using only the original application.",
+                }
+            )
+    raise AssertionError("Validation loop ended without a result")
+
+
+def application_from_reply(content: str) -> Application:
+    claims = load_llm_json(ApplicationClaims, content)
     if claims.restaurant is None:
         raise IntakeError("Restaurant name is required.")
     name = claims.restaurant.strip()
@@ -37,7 +50,7 @@ def extract_application(
         parse_repair_date(claims.reported_repair),
         tuple(claims.incidents),
         {item.field: item.answer for item in claims.property_details},
-    ), completion
+    )
 
 
 def parse_repair_date(repair: str | None) -> date | None:

@@ -23,7 +23,7 @@ class OpenRouter:
     def __init__(self, api_key: str, model: str = DEFAULT_MODEL) -> None:
         self._api_key = api_key.strip()
         if not self._api_key:
-            raise OpenRouterError("Set OPENROUTER_API_KEY to run the demo.")
+            raise OpenRouterError("Set OPENROUTER_API_KEY to use OpenRouter.")
         self._model = model.strip() or DEFAULT_MODEL
 
     @classmethod

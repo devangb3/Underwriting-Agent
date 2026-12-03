@@ -1,8 +1,12 @@
 # Durable message passing for underwriting
 
-The system passes explicit, typed messages between four stages: intake, enrichment, risk scoring, and recommendation. PostgreSQL stores pending jobs and completed handoffs. Each agent takes an input and returns a result, while workers handle delivery, validation, and retries. This keeps underwriting rules easy to test on their own and gives each case a recovery point after every stage.
+The proposed production design passes explicit, typed messages between four stages: intake, enrichment, risk scoring, and recommendation. PostgreSQL stores pending jobs and completed handoffs. Each agent takes an input and returns a result, while workers handle delivery, validation, and retries. This keeps underwriting rules easy to test on their own and gives each case a recovery point after every stage.
 
-In the current codebase, the [review controller](../src/controllers/pipeline.py) runs all agents in a single process. Each agent lives under `src/agents/`, shared types and model contracts live in `src/models/`, the OpenRouter client lives in `src/providers/`, and the CLI in `src/views/` parses input and prints the decision. The queue and worker design below is for the production service.
+## Current workflows
+
+The intake workspace collects applicant claims and offers a JSON download. Enrichment runs independently with a caller-supplied application and review date. The handoff between these workflows is still an open design decision.
+
+The research agent selects its next lookup after reading the preceding results. The app hosts an MCP client for each investigation. It initializes a Streamable HTTP session, discovers the evidence tools, and invokes them on the local MCP server. The server reads dated JSON fixtures for the directory, inspections, contractor records and carrier loss runs. The host closes the session after collecting evidence. The application can identify a premises by its site ID or address, and the insured name must match the directory. Each completed report retains the source version and records visible at its cutoff.
 
 ## What crosses each boundary
 

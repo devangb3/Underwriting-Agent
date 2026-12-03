@@ -1,20 +1,8 @@
 # Underwriting Insurance Agent
 
-This project explores how four agents can review a restaurant’s application for fire coverage. Intake captures the owner’s claims, enrichment checks them against inspection records, risk scoring assesses the evidence, and recommendation applies a fictional policy to approve, deny, or refer the case. Each agent passes a structured result to the next.
+Intake captures a restaurant owner’s claims. Enrichment checks them against dated inspection, contractor, and carrier records and returns a cited report. Risk scoring and recommendation are planned stages described in the [design note](docs/underwriting-design.md).
 
-In the demo, a diner owner reports a fryer suppression repair after a failed inspection. OpenRouter extracts the applicant’s claims, and the pipeline refers the case for review because the inspection cannot confirm the later repair.
-
-## Run the demo
-
-From the repository root, set `OPENROUTER_API_KEY` in `.env` and run the demo with Python 3.12 and uv.
-
-```sh
-uv run --locked --env-file .env python -m src
-```
-
-The default model is `openai/gpt-6.1-terra`. Pass `--prompt` followed by application text to supply custom prompt.
-
-The [design note](docs/underwriting-design.md) describes the remaining agent handoffs and example cases.
+Use Python 3.12 and uv. Set `OPENROUTER_API_KEY` in `.env` for the web workspace or research CLI.
 
 ## Run the intake agent
 
@@ -25,3 +13,28 @@ uv run --locked --env-file .env python -m src.views.web
 Open [the intake workspace](http://127.0.0.1:48763). The agent asks for any missing information and lets you download the resulting claims as JSON. Use `--port` to choose another port.
 
 The [intake design note](docs/intake-interview.md) describes how intake questions are selected.
+
+## Run the enrichment agent
+
+Start the JSON-backed evidence MCP server from the repository root.
+
+```sh
+uv run --locked python -m mock_apis
+```
+
+In another terminal, supply the business and premises directly to enrichment. This example reviews the diner before its November 12 field certificate became available.
+
+```sh
+uv run --locked --env-file .env python -m src.views.research --restaurant "Maple Diner" --premises D17 --reported-repair 2026-11-10 --as-of 2026-11-11
+```
+
+The command prints its JSON report to stdout. The enrichment app is the MCP host. Its client connects to `http://127.0.0.1:48801/mcp` over Streamable HTTP, discovers the tools and reuses its session during research. Set `EVIDENCE_MCP_URL` to override the full endpoint. To change the server port, pass `--port` to `mock_apis`. The lab loss-history window covers three years through the most recent October 31.
+
+
+### Inspect an investigation
+
+Inspect `trace` in the enrichment report for the model’s tool calls, arguments and results. The report also includes the retrieved evidence and any missing documents.
+
+The server exposes `list_premises`, `inspections`, `service_records`, and `loss_runs`. Each evidence tool accepts `catalog=true` to list dated titles, `query` to search the scoped archive, and a `document_ids` list to open selected records. The model chooses which MCP tools to call and supplies their arguments. It sees each result before deciding whether to search further or return its report. The host caps each investigation at 24 model turns and 64 tool calls.
+
+For example, run D17 with the November 11 cutoff and repeat with `--as-of 2026-11-12`. In both reviews the inspection points to a repair job card. On November 11 its field certificate is missing. On November 12 the certificate points to a witness sheet for the fryer and grill. A passing test on the prep-room circuit is available at both cutoffs.

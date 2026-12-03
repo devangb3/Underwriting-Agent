@@ -95,3 +95,20 @@ def test_extract_application_keeps_distinct_incidents() -> None:
     assert application == Application(
         "Maple Diner", incidents=("Kitchen fire in June", "Break-in in August")
     )
+
+
+def test_intake_recovers_from_malformed_repair_date() -> None:
+    from unittest.mock import Mock
+
+    rejected = '{"restaurant":"Maple Diner","property_details":[],"incidents":[],"reported_repair":"November 10, 2026"}'
+    corrected = rejected.replace("November 10, 2026", "2026-11-10")
+    model = Mock()
+    model.complete.side_effect = [
+        Completion(reply, "stub", None, 8, 3, None) for reply in (rejected, corrected)
+    ]
+
+    application, _ = extract_application(
+        "Maple Diner repaired F1 on November 10, 2026.", model
+    )
+
+    assert application.reported_repair == date(2026, 11, 10)

@@ -46,7 +46,12 @@ class ApplicationClaims(LlmResponse):
     restaurant: str | None
     property_details: list[PropertyAnswer]
     incidents: list[IncidentAccount]
-    reported_repair: str | None
+    reported_repair: (
+        Annotated[
+            str, Field(json_schema_extra={"pattern": r"^[0-9]{4}-[0-9]{2}-[0-9]{2}$"})
+        ]
+        | None
+    )
 
 
 class IntakeTurnClaims(LlmResponse):

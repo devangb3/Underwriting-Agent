@@ -54,7 +54,8 @@ def _investigate(
     tools = case.client.tools()
     calls = 0
     rejected_report = False
-    for _ in range(24):
+    MAX_STEPS = 24
+    for _ in range(MAX_STEPS):
         message = _turn(model, messages, tools, trace).message
         messages.append(message.model_dump(exclude_unset=True))
         if not message.tool_calls:
