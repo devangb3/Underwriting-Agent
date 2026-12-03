@@ -9,7 +9,7 @@
 - Assignemnt rules are in misc/Assignment.pdf follow those rubrics and steps.
 - Important design decisions are recorded in docs/
 - Keep the code simple to read as well
-- Keep all prompts out of python code to txt docs under respective agetns. create a prompts folder if needed under each agent. fill out the user prompt from a tempelate
+- Keep model instructions in .txt files under each agent's prompts/ directory. The short validation retry instruction can stay inline. Pass user input directly and serialize structured request data in Python.
 
 
 ## Code

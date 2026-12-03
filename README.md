@@ -16,9 +16,7 @@ The default model is `openai/gpt-6.1-terra`. Pass `--prompt` followed by applica
 
 The [design note](docs/underwriting-design.md) describes the remaining agent handoffs and example cases.
 
-## Run the intake workspace
-
-With `OPENROUTER_API_KEY` in `.env`, start the local server from the repository root.
+## Run the intake agent
 
 ```sh
 uv run --locked --env-file .env python -m src.views.web
@@ -26,5 +24,4 @@ uv run --locked --env-file .env python -m src.views.web
 
 Open [the intake workspace](http://127.0.0.1:48763). The agent asks for any missing information and lets you download the resulting claims as JSON. Use `--port` to choose another port.
 
-The [intake design note](docs/intake-interview.md) describes how questions are selected and how draft state is handled.
-
+The [intake design note](docs/intake-interview.md) describes how intake questions are selected.
