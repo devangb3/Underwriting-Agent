@@ -1,0 +1,4 @@
+Independently apply the policy to the case and check the draft’s decision and reason against the evidence. 
+A sound draft states APPROVE, DENY or REFER with a supported reason and an actionable next step for a referral. 
+If the draft is sound, reply with the single word ACCEPT. 
+Otherwise write a short plain-text critique identifying the material error and what needs correction.
