@@ -6,6 +6,7 @@ import pytest
 from src.agents.intake.agent import IntakeError, extract_application
 from src.models.domain import Application
 from src.models.language_model import Completion
+from src.models.schemas import LlmResponse
 
 
 @dataclass(frozen=True)
@@ -17,8 +18,8 @@ class StubModel:
         *,
         instructions: str,
         text: str,
-        schema_name: str,
-        schema: dict[str, object],
+        response_model: type[LlmResponse],
+        response_schema: dict[str, object] | None = None,
     ) -> Completion:
         return Completion(self.content, "stub/model", None, 10, 5, None)
 
@@ -28,12 +29,12 @@ class StubModel:
     [
         (
             "Maple Diner reports a November 10, 2026 repair.",
-            '{"restaurant": " Maple Diner ", "reported_repair": "2026-11-10"}',
+            '{"restaurant": " Maple Diner ", "incidents": [], "reported_repair": "2026-11-10"}',
             date(2026, 11, 10),
         ),
         (
             "Maple Diner requests fire coverage.",
-            '{"restaurant": "Maple Diner", "reported_repair": null}',
+            '{"restaurant": "Maple Diner", "incidents": [], "reported_repair": null}',
             None,
         ),
     ],
@@ -53,9 +54,18 @@ def test_extract_application_preserves_reported_claims(
     [
         ("not JSON", "invalid JSON"),
         ('{"restaurant": "Diner"}', "invalid application claims"),
-        ('{"restaurant": null, "reported_repair": null}', "Restaurant name"),
-        ('{"restaurant": "Diner", "reported_repair": "2026-02-30"}', "YYYY-MM-DD"),
-        ('{"restaurant": "Diner", "reported_repair": "20261110"}', "YYYY-MM-DD"),
+        (
+            '{"restaurant": null, "incidents": [], "reported_repair": null}',
+            "Restaurant name",
+        ),
+        (
+            '{"restaurant": "Diner", "incidents": [], "reported_repair": "2026-02-30"}',
+            "YYYY-MM-DD",
+        ),
+        (
+            '{"restaurant": "Diner", "incidents": [], "reported_repair": "20261110"}',
+            "YYYY-MM-DD",
+        ),
     ],
 )
 def test_extract_application_rejects_invalid_model_claims(
@@ -72,3 +82,16 @@ def test_extract_application_requires_narrative() -> None:
 
     with pytest.raises(IntakeError, match="Application text is required"):
         extract_application("  ", model)
+
+
+def test_extract_application_keeps_distinct_incidents() -> None:
+    narrative = "Maple Diner had a kitchen fire in June and a break-in in August."
+    model = StubModel(
+        '{"restaurant":"Maple Diner","reported_repair":null,"incidents":["Kitchen fire in June","Break-in in August"]}'
+    )
+
+    application, _ = extract_application(narrative, model)
+
+    assert application == Application(
+        "Maple Diner", incidents=("Kitchen fire in June", "Break-in in August")
+    )

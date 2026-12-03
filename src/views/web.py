@@ -1,0 +1,137 @@
+"""Serve the local intake workspace and its JSON endpoint."""
+
+import json
+from argparse import ArgumentParser
+from dataclasses import asdict
+from http import HTTPStatus
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from pathlib import Path
+from typing import cast
+
+from src.agents.intake.agent import IntakeError
+from src.agents.intake.interview import advance_intake
+from src.providers.openrouter import OpenRouter, OpenRouterError
+from src.views.intake_request import MAX_REQUEST_BYTES, parse_request
+
+ASSET_ROOT = Path(__file__).resolve().parents[2] / "view"
+ASSETS = {
+    "/": ("index.html", "text/html"),
+    "/styles.css": ("styles.css", "text/css"),
+    "/intake.js": ("intake.js", "text/javascript"),
+}
+
+
+class IntakeHandler(BaseHTTPRequestHandler):
+    timeout = 40
+
+    def do_GET(self) -> None:
+        asset = ASSETS.get(self.path)
+        if asset is None:
+            self._json(HTTPStatus.NOT_FOUND, {"error": "Page not found."})
+            return
+        filename, media_type = asset
+        self._send(HTTPStatus.OK, media_type, (ASSET_ROOT / filename).read_bytes())
+
+    def do_POST(self) -> None:
+        if self.path != "/api/intake":
+            self._json(HTTPStatus.NOT_FOUND, {"error": "Page not found."})
+            return
+        port = cast(ThreadingHTTPServer, self.server).server_port
+        hosts = {f"127.0.0.1:{port}", f"localhost:{port}"}
+        origin = self.headers.get("Origin")
+        if self.headers.get("Host") not in hosts or (
+            origin is not None and origin not in {f"http://{host}" for host in hosts}
+        ):
+            self._json(
+                HTTPStatus.FORBIDDEN, {"error": "Open the local intake workspace."}
+            )
+            return
+        if self.headers.get_content_type() != "application/json":
+            self._json(
+                HTTPStatus.UNSUPPORTED_MEDIA_TYPE, {"error": "Send a JSON request."}
+            )
+            return
+
+        try:
+            size = int(self.headers.get("Content-Length", "0"))
+        except ValueError:
+            size = 0
+        if not 0 < size <= MAX_REQUEST_BYTES:
+            self._json(
+                HTTPStatus.REQUEST_ENTITY_TOO_LARGE,
+                {"error": "Send a message or attach a file up to 6 MB."},
+            )
+            return
+        try:
+            body: object = json.loads(self.rfile.read(size))
+            request = parse_request(body)
+        except IntakeError as error:
+            self._json(HTTPStatus.BAD_REQUEST, {"error": str(error)})
+            return
+        except (UnicodeError, ValueError, RecursionError):
+            self._json(
+                HTTPStatus.BAD_REQUEST, {"error": "The intake request is invalid."}
+            )
+            return
+
+        try:
+            draft, question = advance_intake(
+                request.draft,
+                request.message,
+                OpenRouter.from_env(),
+                previous_question=request.previous_question,
+                document=request.document,
+                document_text=request.document_text,
+            )
+        except OpenRouterError as error:
+            self._json(HTTPStatus.BAD_GATEWAY, {"error": str(error)})
+            return
+        except IntakeError:
+            self._json(
+                HTTPStatus.BAD_GATEWAY,
+                {
+                    "error": "Intake could not read the claims. Try again or type the details."
+                },
+            )
+            return
+        self._json(
+            HTTPStatus.OK,
+            {
+                "draft": asdict(draft),
+                "question": asdict(question) if question else None,
+            },
+        )
+
+    def _json(self, status: HTTPStatus, data: dict[str, object]) -> None:
+        self._send(status, "application/json", json.dumps(data).encode("utf-8"))
+
+    def _send(self, status: HTTPStatus, media_type: str, data: bytes) -> None:
+        self.send_response(status)
+        self.send_header("Content-Type", f"{media_type}; charset=utf-8")
+        self.send_header("Content-Length", str(len(data)))
+        self.send_header("Cache-Control", "no-store")
+        self.send_header("X-Content-Type-Options", "nosniff")
+        self.send_header(
+            "Content-Security-Policy",
+            "default-src 'none'; script-src 'self'; style-src 'self'; "
+            "connect-src 'self'; img-src 'self' data:; "
+            "form-action 'self'; base-uri 'none'; frame-ancestors 'none'",
+        )
+        self.end_headers()
+        self.wfile.write(data)
+
+
+def main() -> None:
+    parser = ArgumentParser(description="Run the local intake workspace.")
+    parser.add_argument("--port", type=int, default=48763)
+    args = parser.parse_args()
+    with ThreadingHTTPServer(("127.0.0.1", args.port), IntakeHandler) as server:
+        print(f"Intake workspace at http://127.0.0.1:{server.server_port}", flush=True)
+        try:
+            server.serve_forever()
+        except KeyboardInterrupt:
+            pass
+
+
+if __name__ == "__main__":
+    main()

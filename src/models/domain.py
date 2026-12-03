@@ -13,6 +13,7 @@ class Suppression(StrEnum):
 class Application:
     restaurant: str
     reported_repair: date | None = None
+    incidents: tuple[str, ...] = ()
 
 
 @dataclass(frozen=True)

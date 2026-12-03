@@ -8,6 +8,9 @@
 - Never commit, push, or open a pull request without explicit human approval. Leave `misc/` untracked.
 - Assignemnt rules are in misc/Assignment.pdf follow those rubrics and steps.
 - Important design decisions are recorded in docs/
+- Keep the code simple to read as well
+- Keep all prompts out of python code to txt docs under respective agetns. create a prompts folder if needed under each agent. fill out the user prompt from a tempelate
+
 
 ## Code
 

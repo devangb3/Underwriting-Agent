@@ -12,6 +12,8 @@ from src.models.language_model import StructuredModel
 
 def review(raw: Application, inspection: Inspection | None) -> str:
     application = intake_agent(raw)
+    if application.incidents:
+        return "Refer: review the reported incidents under the applicable underwriting policy."
     findings = enrichment_agent(application, inspection)
     assessment = risk_scoring_agent(findings)
     return recommendation_agent(assessment)

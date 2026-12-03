@@ -1,10 +1,11 @@
 from argparse import ArgumentParser
 
 from src.agents.intake.agent import IntakeError
+from src.agents.intake.prompts import load_prompt
 from src.controllers.pipeline import review_demo
 from src.providers.openrouter import OpenRouter, OpenRouterError
 
-DINER_APPLICATION = "I own Maple Diner. We had our fryer suppression system repaired on November 10, 2026"
+DINER_APPLICATION = load_prompt("demo_application.txt")
 
 
 def main() -> None:

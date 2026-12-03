@@ -1,6 +1,8 @@
 from dataclasses import dataclass
 from typing import Protocol
 
+from src.models.schemas import JsonObject, LlmResponse
+
 
 @dataclass(frozen=True)
 class Completion:
@@ -12,12 +14,19 @@ class Completion:
     cost: float | None
 
 
+@dataclass(frozen=True)
+class ModelDocument:
+    filename: str
+    media_type: str
+    content: bytes
+
+
 class StructuredModel(Protocol):
     def complete(
         self,
         *,
         instructions: str,
         text: str,
-        schema_name: str,
-        schema: dict[str, object],
+        response_model: type[LlmResponse],
+        response_schema: JsonObject | None = None,
     ) -> Completion: ...

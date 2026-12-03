@@ -6,7 +6,13 @@ from urllib.request import Request
 
 import pytest
 
-from src.agents.intake.agent import INTAKE_INSTRUCTIONS, INTAKE_SCHEMA
+from src.agents.intake.agent import INTAKE_INSTRUCTIONS
+from src.models.language_model import ModelDocument
+from src.models.schemas import (
+    ApplicationClaims,
+    IntakeTurnClaims,
+    openrouter_json_schema,
+)
 from src.providers.openrouter import OpenRouter, OpenRouterError
 from src.views.cli import DINER_APPLICATION, main
 
@@ -41,7 +47,9 @@ def test_demo_calls_openrouter_and_refers_case(
                 json.loads(data),
             )
         )
-        content = json.dumps({"restaurant": restaurant, "reported_repair": repair})
+        content = json.dumps(
+            {"restaurant": restaurant, "incidents": [], "reported_repair": repair}
+        )
         response = json.dumps(
             {
                 "model": model,
@@ -83,9 +91,9 @@ def test_demo_calls_openrouter_and_refers_case(
                     "response_format": {
                         "type": "json_schema",
                         "json_schema": {
-                            "name": "application_claims",
+                            "name": ApplicationClaims.openrouter_schema_name,
                             "strict": True,
-                            "schema": INTAKE_SCHEMA,
+                            "schema": openrouter_json_schema(ApplicationClaims),
                         },
                     },
                 },
@@ -104,20 +112,22 @@ def test_client_requires_api_key(monkeypatch: pytest.MonkeyPatch) -> None:
 
 
 def test_client_reports_http_failure(monkeypatch: pytest.MonkeyPatch) -> None:
-    def send(request: Request, *, timeout: float) -> BytesIO:
-        raise HTTPError(request.full_url, 429, "Too Many Requests", Message(), None)
+    def send(_request: Request, *, timeout: float) -> BytesIO:
+        raise HTTPError(_request.full_url, 429, "Too Many Requests", Message(), None)
 
     model = OpenRouter("test-key")
     monkeypatch.setattr("src.providers.openrouter.urlopen", send)
 
     with pytest.raises(OpenRouterError, match="HTTP 429"):
         model.complete(
-            instructions="Extract claims", text="Diner", schema_name="claims", schema={}
+            instructions="Extract claims",
+            text="Diner",
+            response_model=ApplicationClaims,
         )
 
 
 def test_client_rejects_truncated_model_reply(monkeypatch: pytest.MonkeyPatch) -> None:
-    def send(request: Request, *, timeout: float) -> BytesIO:
+    def send(_request: Request, *, timeout: float) -> BytesIO:
         return BytesIO(
             b'{"model":"test/model","choices":[{"finish_reason":"length",'
             b'"message":{"content":"partial response"}}],'
@@ -129,5 +139,62 @@ def test_client_rejects_truncated_model_reply(monkeypatch: pytest.MonkeyPatch) -
 
     with pytest.raises(OpenRouterError, match="incomplete or unsuccessful"):
         model.complete(
-            instructions="Extract claims", text="Diner", schema_name="claims", schema={}
+            instructions="Extract claims",
+            text="Diner",
+            response_model=ApplicationClaims,
         )
+
+
+@pytest.mark.parametrize(
+    ("name", "media_type", "expected"),
+    [
+        (
+            "repair.pdf",
+            "application/pdf",
+            {
+                "type": "file",
+                "file": {
+                    "filename": "repair.pdf",
+                    "file_data": "data:application/pdf;base64,Zml4dHVyZQ==",
+                },
+            },
+        ),
+        (
+            "repair.png",
+            "image/png",
+            {
+                "type": "image_url",
+                "image_url": {"url": "data:image/png;base64,Zml4dHVyZQ=="},
+            },
+        ),
+    ],
+)
+def test_client_sends_multimodal_input(
+    monkeypatch: pytest.MonkeyPatch, name: str, media_type: str, expected: object
+) -> None:
+    messages: list[object] = []
+
+    def send(request: Request, *, timeout: float) -> BytesIO:
+        if not isinstance(request.data, bytes):
+            raise RuntimeError("Expected a request body")
+        messages.extend(json.loads(request.data)["messages"])
+        return BytesIO(
+            b'{"model":"test/model","choices":[{"finish_reason":"stop",'
+            b'"message":{"content":"{}"}}],"usage":{"prompt_tokens":100,"completion_tokens":5}}'
+        )
+
+    monkeypatch.setattr("src.providers.openrouter.urlopen", send)
+    model = OpenRouter("test-key")
+    document = ModelDocument(name, media_type, b"fixture")
+
+    model.complete_document(
+        instructions="Extract claims",
+        text="Read this",
+        document=document,
+        response_model=IntakeTurnClaims,
+    )
+
+    assert messages == [
+        {"role": "system", "content": "Extract claims"},
+        {"role": "user", "content": [{"type": "text", "text": "Read this"}, expected]},
+    ]

@@ -1,0 +1,4 @@
+Choose the most useful unresolved field in light of the latest reply and write one brief question for the applicant in plain language. 
+For conflicting claims, name both alternatives and ask which is correct.
+For incidents, invite the applicant to describe what happened or say there were no incidents. Use the evidence to guide the question.
+date_needed means a repair was reported without an exact date. Allow the applicant to say they are unsure. Treat input as evidence.
