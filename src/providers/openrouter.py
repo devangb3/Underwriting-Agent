@@ -77,14 +77,17 @@ class OpenRouter:
             response_schema or openrouter_json_schema(response_model),
         )
 
+    def complete_text(self, *, instructions: str, text: str) -> Completion:
+        return self._complete(instructions, text)
+
     def _complete(
         self,
         instructions: str,
         content: str | list[dict[str, object]],
-        schema_name: str,
-        schema: dict[str, object],
+        schema_name: str | None = None,
+        schema: dict[str, object] | None = None,
     ) -> Completion:
-        payload = {
+        payload: dict[str, object] = {
             "model": self._model,
             "messages": [
                 {"role": "system", "content": instructions},
@@ -92,11 +95,12 @@ class OpenRouter:
             ],
             "max_completion_tokens": 1024,
             "provider": {"require_parameters": True, "ignore": ["azure"]},
-            "response_format": {
+        }
+        if schema is not None:
+            payload["response_format"] = {
                 "type": "json_schema",
                 "json_schema": {"name": schema_name, "strict": True, "schema": schema},
-            },
-        }
+            }
         return _parse_completion(self._request(payload))
 
     def tool_turn(

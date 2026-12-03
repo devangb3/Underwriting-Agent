@@ -21,6 +21,10 @@ class ModelDocument:
     content: bytes
 
 
+class TextModel(Protocol):
+    def complete_text(self, *, instructions: str, text: str) -> Completion: ...
+
+
 class StructuredModel(Protocol):
     def complete(
         self,

@@ -48,3 +48,13 @@ uv run --locked --env-file .env python -m src.agents.risk_scoring examples/risk_
 ```
 
 The assessment includes findings for cooking, suppression, exhaust, and losses. Each finding lists the cited records and any missing evidence. `possible_points` gives the points for each factor, and `possible_totals` gives the distinct totals for the scenarios the model identified.
+### Standalone recommendation
+
+With a saved case and its risk-scoring output, run the evaluator-optimizer recommendation pattern:
+
+```sh
+uv run --locked --env-file .env python -m src.agents.risk_scoring examples/risk_scoring/D17.json > /tmp/D17-assessment.json
+uv run --locked --env-file .env python -m src.agents.recommendation examples/risk_scoring/D17.json /tmp/D17-assessment.json
+```
+
+The result includes the accepted memo or escalation reason and the individual model calls.

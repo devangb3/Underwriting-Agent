@@ -36,3 +36,7 @@ To demonstrate failure handling, simulate an inspection lookup timeout on the ba
 ## Assignment evidence
 
 Test each agent individually and capture a full trace for all three applications, including inputs, outputs, duration, and token usage per stage. Use these traces to calculate cost and latency per case and evaluate whether the workflow fits real-time or overnight batch review.
+
+## Recommendation review
+
+The standalone recommendation agent receives an assessment and the original case for the same premises and cutoff. The optimizer writes a plain-text action and reason. The evaluator checks the decision against P1 and the case evidence. Its entire reply is either ACCEPT or a critique in prose. A critique returns to the optimizer with its original draft for one revision and a second review. Exhausted attempts return a human-review escalation. The trace retains each completed call, its text, usage, cost and duration.
