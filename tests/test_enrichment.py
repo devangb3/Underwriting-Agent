@@ -152,19 +152,22 @@ def test_resolution_requires_matching_insured(services: EvidenceClient) -> None:
         resolve(application, services.call("list_premises", {}))
 
 
+@pytest.mark.parametrize("retries", [0, 1, 3])
 def test_unavailable_source_retries_then_escalates(
     monkeypatch: pytest.MonkeyPatch,
+    retries: int,
 ) -> None:
+    monkeypatch.setattr("src.config.MAX_RETRIES", retries)
     transport = Mock(side_effect=TimeoutError)
     monkeypatch.setattr("src.providers.evidence_mcp._connect", transport)
 
     with (
         evidence_client() as client,
-        pytest.raises(EvidenceClientError, match="unavailable after two attempts"),
+        pytest.raises(EvidenceClientError, match=f"Attempts made: {retries + 1}"),
     ):
         client.call("list_premises", {})
 
-    assert transport.call_count == 2
+    assert transport.call_count == retries + 1
 
 
 def test_service_lookup_rejects_an_unrequested_document() -> None:
@@ -285,3 +288,182 @@ def test_summary_rejects_unopened_citation(services: EvidenceClient) -> None:
 
     with pytest.raises(ValueError, match="opened documents"):
         case.finish(summary)
+
+
+def test_invalid_premises_directory():
+    with pytest.raises(ResearchError, match="Invalid premises directory"):
+        resolve(DINER, {"records": [{}]})
+
+
+@pytest.mark.parametrize(
+    ("tool", "arguments", "error"),
+    [
+        ("inspections", "[]", "JSON object"),
+        ("unknown", "{}", "Unknown evidence tool"),
+        ("inspections", "{}", "Identify the applicant"),
+    ],
+)
+def test_investigation_checks_tool_requests(tool, arguments, error):
+    case = Investigation(DINER, EARLY, Mock())
+    call = tool_call("lookup", tool)
+    call.function.arguments = arguments
+
+    with pytest.raises(EvidenceClientError, match=error):
+        case.execute(call)
+
+
+def test_investigation_checks_loss_scope(services):
+    case = Investigation(DINER, EARLY, services)
+    case.execute(tool_call("site", "list_premises"))
+    call = tool_call(
+        "loss",
+        "loss_runs",
+        premises_id="D17",
+        as_of=EARLY.isoformat(),
+        insured_id="INS-B12",
+    )
+
+    with pytest.raises(EvidenceClientError, match="matched insured"):
+        case.execute(call)
+
+
+@pytest.mark.parametrize(
+    ("documents", "citations", "error"),
+    [
+        ([], [], "Verify the premises"),
+        ([("inspections", "I41")], ["I41"], "outstanding evidence gaps"),
+        (
+            [("inspections", "I41"), ("service_records", "W21")],
+            ["I41"],
+            "from service-records",
+        ),
+    ],
+)
+def test_summary_requires_supported_findings(services, documents, citations, error):
+    case = Investigation(DINER, EARLY, services)
+    case.execute(tool_call("site", "list_premises"))
+    for tool, doc in documents:
+        case.execute(
+            tool_call(
+                doc,
+                tool,
+                premises_id="D17",
+                as_of=EARLY.isoformat(),
+                document_ids=[doc],
+            )
+        )
+    summary = json.dumps(
+        dict(findings="Verified records", evidence_ids=citations, open_questions=[])
+    )
+
+    with pytest.raises(ValueError, match=error):
+        case.finish(summary)
+
+
+@pytest.mark.parametrize(
+    ("source", "params", "change"),
+    [
+        ("inspections", {}, {"available_at": "2027-01-01"}),
+        ("inspections", {}, {"references": ["invalid"]}),
+        ("inspections", {}, {"system_id": None}),
+        ("inspections", {"catalog": True}, {"title": None}),
+        ("loss-runs", {}, {"insured_id": "wrong"}),
+    ],
+)
+def test_provider_record_validation(source, params, change):
+    site = Premises(
+        id="D17", restaurant="Maple Diner", insured_id="INS-D17", address="17 Main"
+    )
+    row = {
+        "id": "I41",
+        "available_at": EARLY.isoformat(),
+        "performed_at": EARLY.isoformat(),
+        "system_id": "F1",
+        **change,
+    }
+    response: Message = dict(
+        provider=source,
+        premises_id=site.id,
+        fixture_version="1",
+        as_of=EARLY,
+        records=[row],
+    )
+
+    with pytest.raises(ResearchError, match="Invalid evidence"):
+        validate_evidence(source, site, EARLY, params, response)
+
+
+@pytest.mark.parametrize("catalog", [True, False])
+def test_matching_loss_run_is_accepted(services, catalog):
+    case = Investigation(DINER, EARLY, services)
+    case.execute(tool_call("site", "list_premises"))
+    call = tool_call(
+        "history",
+        "loss_runs",
+        premises_id="D17",
+        insured_id="INS-D17",
+        as_of=EARLY.isoformat(),
+        covered_from="2023-11-01",
+        covered_through="2026-10-31",
+        catalog=catalog,
+        document_ids=["L08"],
+    )
+
+    result = Evidence.model_validate(case.execute(call))
+
+    assert [row["id"] for row in result.records] == ["L08"]
+
+
+def test_provider_response_must_match_requested_site():
+    site = Premises(
+        id="D17", restaurant="Maple Diner", insured_id="INS-D17", address="17 Main"
+    )
+    response: Message = dict(
+        provider="inspections",
+        premises_id="B12",
+        fixture_version="1",
+        as_of=EARLY,
+        records=[],
+    )
+
+    with pytest.raises(ResearchError, match="Invalid evidence"):
+        validate_evidence("inspections", site, EARLY, {}, response)
+
+
+def research_turn(*calls, content=None):
+    return ToolTurn.model_validate(
+        dict(
+            message=dict(role="assistant", tool_calls=calls, content=content),
+            model="fixture",
+            usage=dict(prompt_tokens=1, completion_tokens=1),
+        )
+    )
+
+
+@pytest.mark.parametrize(
+    ("reply", "error"),
+    [
+        (research_turn(content="{}"), "could not be validated"),
+        (
+            research_turn(*[tool_call(str(i), "list_premises") for i in range(65)]),
+            "tool call limit",
+        ),
+        (research_turn(tool_call("unsupported", "unknown")), "turn limit"),
+    ],
+)
+def test_research_bounds_invalid_model_responses(services, reply, error):
+    model = Mock()
+    model.tool_turn.return_value = reply
+
+    with pytest.raises(ResearchError, match=error):
+        research(DINER, EARLY, model)
+
+
+def test_persistent_research_timeout_is_retried_once(services):
+    model = Mock()
+    model.tool_turn.side_effect = TimeoutError("offline")
+
+    with pytest.raises(TimeoutError, match="offline"):
+        research(DINER, EARLY, model)
+
+    assert model.tool_turn.call_count == 2

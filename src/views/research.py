@@ -9,6 +9,7 @@ from src.models.domain import Application, PropertyField
 from src.observability import configure_tracing
 from src.providers.evidence_mcp import EvidenceClientError
 from src.providers.openrouter import OpenRouter, OpenRouterError
+from src.views.cli_limits import parse_with_limits
 
 
 def main() -> None:
@@ -20,17 +21,19 @@ def main() -> None:
     parser.add_argument("--premises", required=True, help="Premises ID or address")
     parser.add_argument("--reported-repair", type=date.fromisoformat)
     parser.add_argument("--as-of", type=date.fromisoformat, default=date.today())
-    args = parser.parse_args()
-    application = Application(
-        restaurant=args.restaurant,
-        reported_repair=args.reported_repair,
-        property_details={PropertyField.PREMISES: args.premises},
-    )
-    try:
-        report = research(application, args.as_of, OpenRouter.from_env())
-    except (EvidenceClientError, ResearchError, OpenRouterError) as error:
-        parser.exit(1, f"Enrichment failed: {error}\n")
-    print(report.model_dump_json(indent=2))
+    with parse_with_limits(
+        parser, "max_retries", "max_research_turns", "max_research_tool_calls"
+    ) as args:
+        application = Application(
+            restaurant=args.restaurant,
+            reported_repair=args.reported_repair,
+            property_details={PropertyField.PREMISES: args.premises},
+        )
+        try:
+            report = research(application, args.as_of, OpenRouter.from_env())
+        except (EvidenceClientError, ResearchError, OpenRouterError) as error:
+            parser.exit(1, f"Enrichment failed: {error}\n")
+        print(report.model_dump_json(indent=2))
 
 
 if __name__ == "__main__":

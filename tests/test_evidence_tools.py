@@ -79,3 +79,27 @@ def test_unknown_premises(source: str) -> None:
             records.service_records("unknown", DAY)
         else:
             records.inspections("unknown", DAY)
+
+
+def test_compose_host_is_allowed_on_configured_port():
+    from mock_apis.server import create_server
+
+    security = create_server(port=49999, host="evidence").settings.transport_security
+
+    assert security and security.allowed_hosts == ["evidence:49999"]
+
+
+def test_client_requires_structured_evidence(monkeypatch):
+    from unittest.mock import Mock
+
+    from mcp.types import CallToolResult
+
+    from src.providers.evidence_mcp import EvidenceClient, EvidenceClientError
+
+    client = EvidenceClient("http://localhost", Mock(), Mock())
+    monkeypatch.setattr(
+        client, "_request", Mock(return_value=CallToolResult(content=[]))
+    )
+
+    with pytest.raises(EvidenceClientError, match="no structured evidence"):
+        client.call("list_premises", {})

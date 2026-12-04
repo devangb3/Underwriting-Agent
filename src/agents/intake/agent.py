@@ -8,6 +8,7 @@ from src.models.language_model import Completion, StructuredModel
 from src.models.schemas import ApplicationClaims, load_llm_json
 from src.observability import observed
 from src.providers.openrouter import OpenRouterError
+from src.retry import with_retries
 
 INTAKE_INSTRUCTIONS = load_prompt("application_system.txt")
 
@@ -19,23 +20,18 @@ def extract_application(
     if not narrative.strip():
         raise IntakeError("Application text is required.")
     request = narrative
-    for attempt in range(2):
-        try:
-            completion = model.complete(
-                instructions=INTAKE_INSTRUCTIONS,
-                text=request,
-                response_model=ApplicationClaims,
-            )
-        except (OpenRouterError, TimeoutError):
-            if attempt:
-                raise
-            continue
+
+    def extract() -> tuple[Application, Completion]:
+        nonlocal request
+        completion = model.complete(
+            instructions=INTAKE_INSTRUCTIONS,
+            text=request,
+            response_model=ApplicationClaims,
+        )
         try:
             application = application_from_reply(completion.content)
             return application, completion
         except IntakeError as error:
-            if attempt:
-                raise
             request = json.dumps(
                 {
                     "application": narrative,
@@ -43,7 +39,9 @@ def extract_application(
                     "task": "Correct the extraction using only the original application.",
                 }
             )
-    raise AssertionError("Validation loop ended without a result")
+            raise
+
+    return with_retries(extract, (OpenRouterError, TimeoutError, IntakeError))
 
 
 def application_from_reply(content: str) -> Application:

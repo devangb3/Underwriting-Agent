@@ -112,3 +112,12 @@ def test_intake_recovers_from_malformed_repair_date() -> None:
     )
 
     assert application.reported_repair == date(2026, 11, 10)
+
+
+def test_whitespace_restaurant_rejected():
+    from src.agents.intake.agent import application_from_reply
+
+    claims = '{"restaurant":"   ","reported_repair":null,"incidents":[],"property_details":[]}'
+
+    with pytest.raises(IntakeError, match="Restaurant name"):
+        application_from_reply(claims)

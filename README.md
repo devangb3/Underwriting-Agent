@@ -35,6 +35,8 @@ uv run --locked --env-file .env python -m src.views.review --as-of 2026-11-11 \
   examples/uploads/B12-oven-bakery.txt examples/uploads/F24-takeaway.txt examples/uploads/D17-diner.txt
 ```
 
+Override loop limits for one run with `--max-retries`, `--max-research-turns`, `--max-research-tool-calls`, `--max-scoring-turns`, or `--max-recommendation-rounds`. For example, append `--max-retries 3` to the batch command for up to three retries after the initial attempt. Use `0` to disable retries. The web server accepts the same flags at startup. Each standalone agent lists its applicable flags and defaults in `--help`.
+
 The command emits one JSON object per file with its case ID, assessment and recommendation. A failed stage records an escalation reason, and the batch continues. The exit status is 1 if a file failed or a stage escalated. A completed policy referral is a successful review. Search Phoenix for the review span's `case.id` to inspect the handoffs.
 
 ## Inspect agent traces

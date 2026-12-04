@@ -458,3 +458,68 @@ def test_declined_turn_discards_even_populated_claims_and_skips_followup() -> No
         (),
         1,
     )
+
+
+@pytest.mark.parametrize(
+    ("label", "expected"),
+    [("unknown", "Applicant is unsure"), ("2026-11-10", "2026-11-10")],
+)
+def test_repair_label(label, expected):
+    from src.agents.intake.interview import repair_label
+
+    assert repair_label(label) == expected
+
+
+def test_empty_turn_requires_input():
+    with pytest.raises(IntakeError, match="Enter an application"):
+        advance_intake(Draft(), " ", StubModel(""))
+
+
+def test_invalid_turn_on_complete_draft_preserves_validation_error():
+    from src.agents.intake.errors import ModelOutputError
+
+    draft = Draft(
+        Claim("Diner"),
+        Claim("unknown"),
+        property_details={key: Claim("unknown") for key in PropertyField},
+    )
+
+    with pytest.raises(ModelOutputError):
+        advance_intake(draft, "Additional details", StubModel("{}"))
+
+
+@pytest.mark.parametrize(
+    ("field", "value", "message"),
+    [
+        (PropertyField.PREMISES, " ", "Property details"),
+        ("restaurant", "x" * 201, "Restaurant name"),
+    ],
+)
+def test_draft_rejects_invalid_claim(field, value, message):
+    from src.agents.intake.interview import validate_value
+
+    with pytest.raises(IntakeError, match=message):
+        validate_value(field, value)
+
+
+def test_upload_with_same_name_and_uncertain_repair_preserves_prior_claims():
+    draft = Draft(Claim("Maple Diner"), Claim("2026-11-10"))
+    model = StubModel(
+        json.dumps(
+            dict(
+                action="collect",
+                restaurant="MAPLE DINER",
+                repair="unknown",
+                property_details=[],
+                incidents=[],
+                incident_updates=[],
+            )
+        ),
+        followup='{"field":"premises","text":"Which site?"}',
+    )
+
+    updated, _ = advance_intake(
+        draft, "", model, document_text="Maple Diner. Repair date unknown."
+    )
+
+    assert updated == draft

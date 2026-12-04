@@ -11,6 +11,9 @@ from mcp import ClientSession
 from mcp.client.streamable_http import streamable_http_client
 from mcp.types import TextContent
 
+from src import config
+from src.retry import with_retries
+
 
 class EvidenceClientError(RuntimeError):
     pass
@@ -45,24 +48,26 @@ class EvidenceClient:
     def _request[T](
         self, operation: str, invoke: Callable[[ClientSession], Awaitable[T]]
     ) -> T:
-        for attempt in range(2):
+        def request() -> T:
             try:
                 if self.session is None:
                     self.session = self.connections.enter_context(
                         self.portal.wrap_async_context_manager(_connect(self.url))
                     )
                 return self.portal.call(invoke, self.session)
-            except Exception as error:
+            except Exception:
                 # SDK transport failures can arrive as task-group exceptions.
                 self.session = None
                 with suppress(Exception):
                     self.connections.close()
-                if attempt:
-                    raise EvidenceClientError(
-                        f"{operation} unavailable after two attempts."
-                    ) from error
-                continue
-        raise AssertionError("Retry loop ended without a result")
+                raise
+
+        try:
+            return with_retries(request, (Exception,))
+        except Exception as error:
+            raise EvidenceClientError(
+                f"{operation} unavailable. Attempts made: {config.MAX_RETRIES + 1}."
+            ) from error
 
     def tools(self) -> list[dict[str, object]]:
         result = self._request("list_tools", lambda session: session.list_tools())

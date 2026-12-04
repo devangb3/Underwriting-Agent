@@ -25,8 +25,9 @@ def services() -> Iterator[EvidenceClient]:
         try:
             deadline = monotonic() + 5
             while not server.started:
-                if not thread.is_alive() or monotonic() > deadline:
-                    raise RuntimeError("Test MCP server did not start")
+                assert thread.is_alive() and monotonic() <= deadline, (
+                    "Test MCP server did not start"
+                )
                 sleep(0.01)
             env.setenv("EVIDENCE_MCP_URL", f"http://127.0.0.1:{port}/mcp")
             with evidence_client() as client:

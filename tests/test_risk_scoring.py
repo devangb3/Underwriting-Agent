@@ -78,8 +78,8 @@ def scoring_model(
         citations = [carrier]
         if isinstance(result, list):
             citations.extend(record["id"] for record in result)
-        elif "Unknown record IDs" not in result["error"]:
-            raise ValueError(result["error"])
+        else:
+            assert "Unknown record IDs" in result["error"]
 
         reason, missing = loss_finding
         findings = dict(
@@ -238,3 +238,63 @@ def test_first_turn_contains_only_case_context_and_metadata():
     first = json.loads(model.tool_turn.call_args_list[0].args[0][1]["content"])
 
     assert set(first["record_index"][0]) == {"id", "title", "provider", "available_at"}
+
+
+@pytest.mark.parametrize(
+    ("change", "error"),
+    [
+        ("premises", "does not match"),
+        ("date", "Future record"),
+        ("conflict", "Conflicting versions"),
+    ],
+)
+def test_record_store_rejects_inconsistent_packet(change, error):
+    from datetime import timedelta
+
+    case = packet("B12")
+    batch = case.evidence[0]
+    record = batch.records[0]
+    if change == "premises":
+        batch.premises_id = "F24"
+    elif change == "date":
+        record.available_at = case.as_of + timedelta(days=1)
+    else:
+        batch.records.append(record.model_copy(update={"title": "Conflicting title"}))
+
+    with pytest.raises(RecordError, match=error):
+        RecordStore(case)
+
+
+def test_identical_record_is_indexed_once():
+    case = packet("B12")
+    batch = case.evidence[0]
+    record = batch.records[0]
+    batch.records.append(record)
+
+    store = RecordStore(case)
+
+    assert [item["id"] for item in store.index].count(record.id) == 1
+
+
+def test_scoring_requests_one_correction_for_invalid_findings():
+    model = Mock()
+    model.tool_turn.return_value = turn("{}")
+
+    with pytest.raises(ScoringError, match="failed validation"):
+        score_risk(packet("B12"), model)
+
+    assert model.tool_turn.call_count == 2
+
+
+def test_unknown_tool_returns_feedback_until_inspection_budget_expires():
+    model = Mock()
+    reply = lookup("lookup", ["BI1"])
+    reply.message.tool_calls[0].function.name = "unknown"
+    model.tool_turn.return_value = reply
+
+    with pytest.raises(ScoringError, match="budget exhausted"):
+        score_risk(packet("B12"), model)
+
+    assert json.loads(model.tool_turn.call_args.args[0][-1]["content"]) == {
+        "error": "Unknown scoring tool."
+    }

@@ -40,8 +40,7 @@ def test_client_sends_structured_claims_request(
 
     def send(request: Request, *, timeout: float) -> BytesIO:
         data = request.data
-        if not isinstance(data, bytes):
-            raise RuntimeError("Expected a request body")
+        assert isinstance(data, bytes)
         sent.append(
             (
                 request.full_url,
@@ -179,8 +178,7 @@ def test_client_sends_multimodal_input(
     messages: list[object] = []
 
     def send(request: Request, *, timeout: float) -> BytesIO:
-        if not isinstance(request.data, bytes):
-            raise RuntimeError("Expected a request body")
+        assert isinstance(request.data, bytes)
         messages.extend(json.loads(request.data)["messages"])
         return BytesIO(
             b'{"model":"test/model","choices":[{"finish_reason":"stop",'
@@ -202,3 +200,54 @@ def test_client_sends_multimodal_input(
         {"role": "system", "content": "Extract claims"},
         {"role": "user", "content": [{"type": "text", "text": "Read this"}, expected]},
     ]
+
+
+@pytest.mark.parametrize(
+    ("reply", "message"),
+    [
+        (b"invalid", "invalid JSON"),
+        (b"null", "incomplete"),
+        (b"{}", "incomplete"),
+        (b'{"model":"test","usage":{}}', "incomplete"),
+        (
+            b'{"model":"test","usage":{"prompt_tokens":1,"completion_tokens":1},"choices":[]}',
+            "incomplete",
+        ),
+        (
+            b'{"model":"test","usage":{"prompt_tokens":1,"completion_tokens":1},"choices":[{"finish_reason":"stop"}]}',
+            "incomplete",
+        ),
+        (
+            b'{"model":"test","usage":{"prompt_tokens":1,"completion_tokens":1},"choices":[{"finish_reason":"stop","message":{"content":""}}]}',
+            "incomplete",
+        ),
+    ],
+)
+def test_invalid_provider_reply(monkeypatch, reply, message):
+    monkeypatch.setattr(
+        "src.providers.openrouter.urlopen", lambda *args, **kwargs: BytesIO(reply)
+    )
+    model = OpenRouter("fixture")
+
+    with pytest.raises(OpenRouterError, match=message):
+        model.complete_text(instructions="review", text="Diner")
+
+
+def test_provider_connection_error(monkeypatch):
+    from unittest.mock import Mock
+
+    monkeypatch.setattr(
+        "src.providers.openrouter.urlopen", Mock(side_effect=OSError("offline"))
+    )
+
+    with pytest.raises(OpenRouterError, match="Could not complete"):
+        OpenRouter("fixture").complete_text(instructions="review", text="Diner")
+
+
+def test_tool_turn_requires_response_object(monkeypatch):
+    monkeypatch.setattr(
+        "src.providers.openrouter.urlopen", lambda *args, **kwargs: BytesIO(b"null")
+    )
+
+    with pytest.raises(OpenRouterError, match="tool-calling response"):
+        OpenRouter("fixture").tool_turn([], [], {})

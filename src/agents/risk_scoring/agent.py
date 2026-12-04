@@ -3,6 +3,7 @@
 import json
 from pathlib import Path
 
+from src import config
 from src.agents.risk_scoring.records import Case, ReadRequest, RecordStore
 from src.agents.risk_scoring.rubric import Assessment, Findings, calculate
 from src.models.tool_chat import Message, ToolModel
@@ -33,16 +34,16 @@ def score_risk(case: Case, model: ToolModel) -> Assessment:
         {"role": "system", "content": PROMPT.read_text()},
         {"role": "user", "content": json.dumps(request)},
     ]
-    retried = False
-    for _ in range(10):
+    retries = 0
+    for _ in range(config.MAX_SCORING_TURNS):
         try:
             message = model.tool_turn(
                 messages, [TOOL], Findings.model_json_schema()
             ).message
         except (OpenRouterError, TimeoutError) as error:
-            if retried:
+            if retries >= config.MAX_RETRIES:
                 raise ScoringError("Risk scoring unavailable after retry.") from error
-            retried = True
+            retries += 1
             continue
         messages.append(message.model_dump(exclude_unset=True))
         if not message.tool_calls:
@@ -50,9 +51,9 @@ def score_risk(case: Case, model: ToolModel) -> Assessment:
                 findings = Findings.model_validate_json(message.content or "")
                 return calculate(case.premises_id, case.as_of, findings, store.opened)
             except ValueError as error:
-                if retried:
+                if retries >= config.MAX_RETRIES:
                     raise ScoringError("Risk assessment failed validation.") from error
-                retried = True
+                retries += 1
                 messages.append({"role": "user", "content": str(error)})
                 continue
         for call in message.tool_calls:

@@ -129,3 +129,76 @@ def test_provider_timeout_escalates(bakery):
         "Recommendation review failed: timed out",
         2,
     )
+
+
+@pytest.mark.parametrize(
+    ("ids", "missing", "message"),
+    [
+        (["unknown"], None, "unopened"),
+        ([], None, "Identify the missing evidence"),
+        ([], "No inspection", "single category"),
+    ],
+)
+def test_rubric_rejects_unsupported_cooking_assessment(bakery, ids, missing, message):
+    from src.agents.risk_scoring.rubric import AssessmentError
+
+    case, assessment = bakery
+    finding = assessment.findings.cooking
+    finding.evidence_ids = ids
+    finding.missing_evidence = missing
+
+    with pytest.raises(AssessmentError, match=message):
+        calculate(
+            case.premises_id,
+            case.as_of,
+            assessment.findings,
+            set(RecordStore(case).records),
+        )
+
+
+def test_saved_case_recommendation_cli(bakery, monkeypatch, tmp_path, capsys):
+    import runpy
+    import sys
+
+    from src.agents.recommendation.agent import Result
+
+    case, assessment = bakery
+    packet = tmp_path / "packet.json"
+    report = tmp_path / "assessment.json"
+    packet.write_text(case.model_dump_json())
+    report.write_text(assessment.model_dump_json())
+    monkeypatch.setenv("OPENROUTER_API_KEY", "fixture")
+    decide = Mock(
+        return_value=Result(case.premises_id, case.as_of.isoformat(), memo=APPROVE)
+    )
+    monkeypatch.setattr("src.agents.recommendation.agent.recommendation_agent", decide)
+    monkeypatch.setattr("src.observability.configure_tracing", Mock())
+    monkeypatch.setattr(sys, "argv", ["recommend", str(packet), str(report)])
+
+    runpy.run_module("src.agents.recommendation.__main__", run_name="__main__")
+
+    assert (decide.call_args.args[:2], json.loads(capsys.readouterr().out)["memo"]) == (
+        (case, assessment),
+        APPROVE,
+    )
+
+
+def test_saved_case_scoring_cli(bakery, monkeypatch, tmp_path, capsys):
+    import runpy
+    import sys
+
+    case, assessment = bakery
+    packet = tmp_path / "packet.json"
+    packet.write_text(case.model_dump_json())
+    score = Mock(return_value=assessment)
+    monkeypatch.setattr("src.agents.risk_scoring.agent.score_risk", score)
+    monkeypatch.setattr("src.observability.configure_tracing", Mock())
+    monkeypatch.setenv("OPENROUTER_API_KEY", "fixture")
+    monkeypatch.setattr(sys, "argv", ["score", str(packet)])
+
+    runpy.run_module("src.agents.risk_scoring.__main__", run_name="__main__")
+
+    assert (score.call_args.args[0], json.loads(capsys.readouterr().out)) == (
+        case,
+        assessment.model_dump(mode="json"),
+    )

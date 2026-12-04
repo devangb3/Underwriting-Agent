@@ -99,3 +99,47 @@ def test_rejected_completion_retains_billed_usage(spans):
         span.attributes["openrouter.finish_reason"],
         span.attributes["llm.cost.total"],
     ) == (StatusCode.ERROR, "length", 0.02)
+
+
+def test_trace_configuration_uses_selected_project_and_endpoint(monkeypatch):
+    monkeypatch.setenv("PHOENIX_PROJECT_NAME", "review-test")
+    monkeypatch.setenv("PHOENIX_COLLECTOR_ENDPOINT", "http://local.example/traces")
+    with patch.object(observability, "register") as register:
+        observability.configure_tracing()
+
+    register.assert_called_once_with(
+        project_name="review-test",
+        endpoint="http://local.example/traces",
+        batch=True,
+        protocol="http/protobuf",
+        verbose=False,
+    )
+
+
+def test_span_serializes_domain_values_without_attachment_bytes(spans):
+    from datetime import date
+
+    from src.models.schemas import IntakeQuestion
+
+    values = [
+        ModelDocument("report.pdf", "application/pdf", b"secret"),
+        IntakeQuestion(field="restaurant", text="Name?"),
+        date(2026, 11, 11),
+    ]
+    with observability.tracer.start_as_current_span("case") as span:
+        observability.record_value(span, "input", values)
+
+    recorded = spans.get_finished_spans()[0].attributes
+    assert json.loads(recorded["input.value"]) == [
+        {"filename": "report.pdf", "media_type": "application/pdf"},
+        {"field": "restaurant", "text": "Name?"},
+        "2026-11-11",
+    ]
+
+
+def test_unsupported_trace_value_reports_type(spans):
+    with (
+        observability.tracer.start_as_current_span("case") as span,
+        pytest.raises(TypeError, match="Unsupported span attribute: set"),
+    ):
+        observability.record_value(span, "input", {"unsupported"})

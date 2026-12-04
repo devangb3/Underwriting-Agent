@@ -4,6 +4,7 @@ import json
 from dataclasses import dataclass
 from pathlib import Path
 
+from src import config
 from src.agents.risk_scoring.records import Case, RecordError, RecordStore
 from src.agents.risk_scoring.rubric import Assessment
 from src.models.language_model import TextModel
@@ -57,7 +58,8 @@ def recommendation_agent(
     }
     request = packet.copy()
     result = Result(case.premises_id, case.as_of.isoformat())
-    for _ in range(2):
+    feedback = "Recommendation review budget exhausted."
+    for _ in range(config.MAX_RECOMMENDATION_ROUNDS):
         try:
             memo = _call(optimizer, "optimize", request)
             request = {**packet, "draft": memo}

@@ -14,6 +14,7 @@ from src.controllers.pipeline import run_review
 from src.observability import configure_tracing
 from src.providers.openrouter import OpenRouter, OpenRouterError
 from src.providers.review_models import review_models
+from src.views.cli_limits import LIMITS, parse_with_limits
 from src.views.intake_request import MAX_REQUEST_BYTES, parse_request, parse_review
 
 ASSET_ROOT = Path(__file__).resolve().parents[2] / "view"
@@ -151,15 +152,16 @@ def main() -> None:
     parser = ArgumentParser(description="Run the local intake workspace.")
     parser.add_argument("--host", default="127.0.0.1")
     parser.add_argument("--port", type=int, default=48763)
-    args = parser.parse_args()
-    with ThreadingHTTPServer((args.host, args.port), IntakeHandler) as server:
-        print(
-            f"Intake workspace at http://{args.host}:{server.server_port}", flush=True
-        )
-        try:
-            server.serve_forever()
-        except KeyboardInterrupt:
-            pass
+    with parse_with_limits(parser, *LIMITS) as args:
+        with ThreadingHTTPServer((args.host, args.port), IntakeHandler) as server:
+            print(
+                f"Intake workspace at http://{args.host}:{server.server_port}",
+                flush=True,
+            )
+            try:
+                server.serve_forever()
+            except KeyboardInterrupt:
+                pass
 
 
 if __name__ == "__main__":
