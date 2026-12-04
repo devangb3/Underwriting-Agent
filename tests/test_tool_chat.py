@@ -10,7 +10,7 @@ FUNCTION = {"name": "inspections", "arguments": '{"premises_id":"D17"}'}
 CALL = {"id": "call_a", "type": "function", "function": FUNCTION}
 
 
-def transport(finish: str, message: dict[str, object]) -> Mock:
+def _transport(finish: str, message: dict[str, object]) -> Mock:
     body = {
         "model": "fixture",
         "choices": [{"finish_reason": finish, "message": message}],
@@ -28,7 +28,7 @@ def test_native_tool_response_preserves_call_and_reasoning_details(
         "reasoning_details": [{"type": "reasoning.encrypted", "data": "opaque"}],
     }
     monkeypatch.setattr(
-        "src.providers.openrouter.urlopen", transport("tool_calls", dict(message))
+        "src.providers.openrouter.urlopen", _transport("tool_calls", dict(message))
     )
 
     turn = OpenRouter("test").tool_turn([], [], {})
@@ -41,7 +41,7 @@ def test_model_can_submit_final_response_without_tool_calls(
 ) -> None:
     monkeypatch.setattr(
         "src.providers.openrouter.urlopen",
-        transport("stop", {"role": "assistant", "content": "{}"}),
+        _transport("stop", {"role": "assistant", "content": "{}"}),
     )
 
     turn = OpenRouter("test").tool_turn([], [], {})
@@ -52,7 +52,7 @@ def test_model_can_submit_final_response_without_tool_calls(
 def test_truncated_tool_call_is_rejected(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(
         "src.providers.openrouter.urlopen",
-        transport("length", {"role": "assistant", "tool_calls": [CALL]}),
+        _transport("length", {"role": "assistant", "tool_calls": [CALL]}),
     )
 
     with pytest.raises(OpenRouterError, match="incomplete tool-calling"):

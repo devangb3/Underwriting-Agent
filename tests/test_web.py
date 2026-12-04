@@ -12,6 +12,8 @@ from src.models.domain import PropertyField
 from src.providers.openrouter import OpenRouterError
 from src.views import web
 
+pytestmark = pytest.mark.integration
+
 
 @pytest.fixture(scope="module")
 def workspace():
@@ -25,7 +27,7 @@ def workspace():
             thread.join()
 
 
-def request(port, method, path, body=b"", headers=None):
+def _request(port, method, path, body=b"", headers=None):
     connection = HTTPConnection("127.0.0.1", port, timeout=3)
     try:
         connection.request(
@@ -40,7 +42,7 @@ def request(port, method, path, body=b"", headers=None):
         connection.close()
 
 
-@pytest.mark.parametrize(
+INVALID_HTTP_REQUESTS = pytest.mark.parametrize(
     ("method", "path", "body", "headers", "status", "detail"),
     [
         ("GET", "/unknown", b"", {}, 404, "Page not found"),
@@ -67,41 +69,111 @@ def request(port, method, path, body=b"", headers=None):
         ("POST", "/api/intake", b"{}", {}, 400, "valid intake"),
         ("POST", "/api/review", b"{}", {}, 400, "completed draft"),
     ],
+    ids=[
+        "unknown-get",
+        "unknown-post",
+        "cross-origin",
+        "foreign-host",
+        "non-json",
+        "invalid-length",
+        "malformed-json",
+        "missing-intake",
+        "missing-review",
+    ],
 )
-def test_workspace_reports_request_errors(
+
+
+@INVALID_HTTP_REQUESTS
+def test_workspace_reports_request_errors_returns_status(
     workspace, method, path, body, headers, status, detail
 ):
-    actual, response = request(workspace, method, path, body, headers)
+    actual, _ = _request(workspace, method, path, body, headers)
 
-    assert (actual, detail in json.loads(response)["error"]) == (status, True)
+    assert actual == status
 
 
-@pytest.mark.parametrize("path", web.ASSETS)
-def test_workspace_serves_assets(workspace, path):
-    status, body = request(workspace, "GET", path)
+@INVALID_HTTP_REQUESTS
+def test_workspace_reports_request_errors_describes_error(
+    workspace, method, path, body, headers, status, detail
+):
+    _, response = _request(workspace, method, path, body, headers)
+
+    assert detail in json.loads(response)["error"]
+
+
+def _workspace_serves_assets(workspace, path):
+    status, body = _request(workspace, "GET", path)
     filename, _ = web.ASSETS[path]
 
-    assert (status, body) == (200, (web.ASSET_ROOT / filename).read_bytes())
+    return status, body, filename
 
 
-def test_workspace_returns_updated_draft(workspace, monkeypatch):
+ASSET_PATHS = pytest.mark.parametrize("path", web.ASSETS)
+
+
+@ASSET_PATHS
+def test_workspace_serves_assets_returns_ok(workspace, path):
+    status, _, _ = _workspace_serves_assets(workspace, path)
+
+    assert status == 200
+
+
+@ASSET_PATHS
+def test_workspace_serves_assets_serves_expected_bytes(workspace, path):
+    _, body, filename = _workspace_serves_assets(workspace, path)
+
+    assert body == (web.ASSET_ROOT / filename).read_bytes()
+
+
+def _workspace_returns_updated_draft(workspace, monkeypatch):
     monkeypatch.setenv("OPENROUTER_API_KEY", "fixture")
     advance = Mock(return_value=(Draft(Claim("Maple Diner")), None))
     monkeypatch.setattr(web, "advance_intake", advance)
     body = json.dumps(dict(message="Maple Diner", draft=None, attachment=None))
 
-    status, response = request(workspace, "POST", "/api/intake", body)
+    status, response = _request(workspace, "POST", "/api/intake", body)
     result = json.loads(response)
 
-    assert (
-        status,
-        result["draft"]["restaurant"]["value"],
-        result["question"],
-        advance.call_args.args[1],
-    ) == (200, "Maple Diner", None, "Maple Diner")
+    return status, result, advance
 
 
-@pytest.mark.parametrize(
+def test_workspace_returns_updated_draft_returns_ok(workspace, monkeypatch):
+    status, _, _ = _workspace_returns_updated_draft(workspace, monkeypatch)
+
+    assert status == 200
+
+
+def test_workspace_returns_updated_draft_updates_restaurant(workspace, monkeypatch):
+    _, result, _ = _workspace_returns_updated_draft(workspace, monkeypatch)
+
+    assert result["draft"]["restaurant"]["value"] == "Maple Diner"
+
+
+def test_workspace_returns_updated_draft_returns_question(workspace, monkeypatch):
+    _, result, _ = _workspace_returns_updated_draft(workspace, monkeypatch)
+
+    assert result["question"] is None
+
+
+def test_workspace_returns_updated_draft_passes_user_input(workspace, monkeypatch):
+    _, _, advance = _workspace_returns_updated_draft(workspace, monkeypatch)
+
+    assert advance.call_args.args[1] == "Maple Diner"
+
+
+def _workspace_translates_intake_failures(
+    workspace, monkeypatch, failure, status, key, message
+):
+    monkeypatch.setenv("OPENROUTER_API_KEY", "fixture")
+    monkeypatch.setattr(web, "advance_intake", Mock(side_effect=failure))
+    body = json.dumps(dict(message="Maple Diner", draft=None, attachment=None))
+
+    actual, response = _request(workspace, "POST", "/api/intake", body)
+
+    return actual, response
+
+
+INTAKE_FAILURES = pytest.mark.parametrize(
     ("failure", "status", "key", "message"),
     [
         (OutsideIntakeScope("outside scope"), 200, "scope_notice", "outside scope"),
@@ -113,20 +185,33 @@ def test_workspace_returns_updated_draft(workspace, monkeypatch):
             "Intake could not read the claims. Try again or type the details.",
         ),
     ],
+    ids=["scope-refusal", "provider-failure", "intake-failure"],
 )
-def test_workspace_translates_intake_failures(
+
+
+@INTAKE_FAILURES
+def test_workspace_translates_intake_failures_returns_status(
     workspace, monkeypatch, failure, status, key, message
 ):
-    monkeypatch.setenv("OPENROUTER_API_KEY", "fixture")
-    monkeypatch.setattr(web, "advance_intake", Mock(side_effect=failure))
-    body = json.dumps(dict(message="Maple Diner", draft=None, attachment=None))
+    actual, _ = _workspace_translates_intake_failures(
+        workspace, monkeypatch, failure, status, key, message
+    )
 
-    actual, response = request(workspace, "POST", "/api/intake", body)
-
-    assert (actual, json.loads(response)) == (status, {key: message})
+    assert actual == status
 
 
-def test_review_without_provider_credentials(workspace, monkeypatch):
+@INTAKE_FAILURES
+def test_workspace_translates_intake_failures_serializes_error(
+    workspace, monkeypatch, failure, status, key, message
+):
+    _, response = _workspace_translates_intake_failures(
+        workspace, monkeypatch, failure, status, key, message
+    )
+
+    assert json.loads(response) == {key: message}
+
+
+def _review_without_provider_credentials(workspace, monkeypatch):
     monkeypatch.delenv("OPENROUTER_API_KEY", raising=False)
     claim = dict(value="unknown", alternative=None)
     draft = dict(
@@ -136,9 +221,20 @@ def test_review_without_provider_credentials(workspace, monkeypatch):
     )
     body = json.dumps(dict(draft=draft, as_of="2026-11-11"))
 
-    status, response = request(workspace, "POST", "/api/review", body)
+    status, response = _request(workspace, "POST", "/api/review", body)
 
-    assert (status, "OPENROUTER_API_KEY" in json.loads(response)["error"]) == (
-        502,
-        True,
-    )
+    return status, response
+
+
+def test_review_without_provider_credentials_returns_error_status(
+    workspace, monkeypatch
+):
+    status, _ = _review_without_provider_credentials(workspace, monkeypatch)
+
+    assert status == 502
+
+
+def test_review_without_provider_credentials_names_missing_key(workspace, monkeypatch):
+    _, response = _review_without_provider_credentials(workspace, monkeypatch)
+
+    assert "OPENROUTER_API_KEY" in json.loads(response)["error"]

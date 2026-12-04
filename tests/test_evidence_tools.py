@@ -59,7 +59,11 @@ def test_loss_runs_include_both_carriers() -> None:
     assert {row["id"] for row in evidence.records} == {"DL7", "L08"}
 
 
-@pytest.mark.parametrize("start,end", [(END, START), (START, date(2027, 1, 1))])
+@pytest.mark.parametrize(
+    "start,end",
+    [(END, START), (START, date(2027, 1, 1))],
+    ids=["reversed-window", "overlong-window"],
+)
 def test_invalid_coverage_window(start: date, end: date) -> None:
     with pytest.raises(records.InvalidLossPeriod):
         records.loss_runs("D17", "INS-D17", DAY, start, end)

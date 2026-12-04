@@ -1,4 +1,5 @@
 import json
+from collections.abc import Callable
 from pathlib import Path
 from unittest.mock import Mock
 
@@ -10,8 +11,22 @@ from src.agents.risk_scoring.rubric import Finding, Findings, Scenario, calculat
 from src.models.language_model import Completion
 
 
-def completion(name, body):
+def _completion(name, body):
     return Completion(body, name, "fixture", 100, 20, 0.001)
+
+
+class _TextModel:
+    def __init__(self, respond: Callable[[str], Completion]):
+        self._respond = respond
+        self.calls = 0
+
+    def complete_text(self, *, instructions: str, text: str) -> Completion:
+        self.calls += 1
+        return self._respond(text)
+
+
+def _unexpected_review(_text: str) -> Completion:
+    raise AssertionError("Review model should not run")
 
 
 @pytest.fixture
@@ -42,68 +57,90 @@ def bakery():
 
 
 APPROVE = "APPROVE. Verified oven controls and three claim-free years support a score of zero (BI1, BS1, BL1, BL0)."
-ACCEPT = completion("evaluator", "ACCEPT")
-REVISE = completion(
+ACCEPT = _completion("evaluator", "ACCEPT")
+REVISE = _completion(
     "evaluator",
     "BL1 covers only the current carrier. Include BL0 for the predecessor period.",
 )
 
 
-def test_accepts_supported_first_draft(bakery):
-    optimizer = Mock()
-    optimizer.complete_text.return_value = completion("optimizer", APPROVE)
-    evaluator = Mock()
-    evaluator.complete_text.return_value = ACCEPT
+def test_recommendation_supported_first_draft_releases_memo(bakery):
+    optimizer = _TextModel(lambda _: _completion("optimizer", APPROVE))
+    evaluator = _TextModel(lambda _: ACCEPT)
 
     result = recommendation_agent(*bakery, optimizer, evaluator)
 
     assert result.memo == APPROVE
 
 
-def test_revision_uses_specific_feedback_and_gets_independent_review(bakery):
-    optimizer = Mock()
+def _recommendation_after_critique(bakery):
     initial = "APPROVE. BL1 confirms three claim-free years."
 
-    def propose(**kwargs):
-        request = json.loads(kwargs["text"])
+    def propose(text: str) -> Completion:
+        request = json.loads(text)
         corrected = request.get("draft") == initial and "BL0" in request.get(
             "feedback", ""
         )
-        return completion("optimizer", APPROVE if corrected else initial)
+        return _completion("optimizer", APPROVE if corrected else initial)
 
-    optimizer.complete_text.side_effect = propose
-    evaluator = Mock()
-    evaluator.complete_text.side_effect = [REVISE, ACCEPT]
-
-    result = recommendation_agent(*bakery, optimizer, evaluator)
-
-    assert (result.memo, evaluator.complete_text.call_count) == (
-        APPROVE,
-        2,
-    )
-
-
-def test_unresolved_disagreement_escalates(bakery):
-    optimizer = Mock()
-    optimizer.complete_text.return_value = completion("optimizer", APPROVE)
-    evaluator = Mock()
-    evaluator.complete_text.return_value = REVISE
+    optimizer = _TextModel(propose)
+    replies = iter((REVISE, ACCEPT))
+    evaluator = _TextModel(lambda _: next(replies))
 
     result = recommendation_agent(*bakery, optimizer, evaluator)
 
-    assert (result.memo, result.escalation, evaluator.complete_text.call_count) == (
-        None,
-        REVISE.content,
-        2,
-    )
+    return result, evaluator
 
 
-def test_accept_in_critique_does_not_release_draft(bakery):
-    optimizer = Mock()
-    optimizer.complete_text.return_value = completion("optimizer", APPROVE)
-    evaluator = Mock()
-    evaluator.complete_text.return_value = completion(
-        "evaluator", "Accept only after checking the loss period."
+def test_recommendation_after_critique_releases_revised_memo(
+    bakery,
+):
+    result, _ = _recommendation_after_critique(bakery)
+
+    assert result.memo == APPROVE
+
+
+def test_recommendation_after_critique_requests_second_review(
+    bakery,
+):
+    _, evaluator = _recommendation_after_critique(bakery)
+
+    assert evaluator.calls == 2
+
+
+def _recommendation_unresolved_disagreement(bakery):
+    optimizer = _TextModel(lambda _: _completion("optimizer", APPROVE))
+    evaluator = _TextModel(lambda _: REVISE)
+
+    result = recommendation_agent(*bakery, optimizer, evaluator)
+
+    return result, evaluator
+
+
+def test_recommendation_unresolved_disagreement_withholds_memo(bakery):
+    result, _ = _recommendation_unresolved_disagreement(bakery)
+
+    assert result.memo is None
+
+
+def test_recommendation_unresolved_disagreement_reports_escalation(bakery):
+    result, _ = _recommendation_unresolved_disagreement(bakery)
+
+    assert result.escalation == REVISE.content
+
+
+def test_recommendation_unresolved_disagreement_bounds_reviews(bakery):
+    _, evaluator = _recommendation_unresolved_disagreement(bakery)
+
+    assert evaluator.calls == 2
+
+
+def test_recommendation_conditional_acceptance_withholds_memo(bakery):
+    optimizer = _TextModel(lambda _: _completion("optimizer", APPROVE))
+    evaluator = _TextModel(
+        lambda _: _completion(
+            "evaluator", "Accept only after checking the loss period."
+        )
     )
 
     result = recommendation_agent(*bakery, optimizer, evaluator)
@@ -111,24 +148,37 @@ def test_accept_in_critique_does_not_release_draft(bakery):
     assert result.memo is None
 
 
-def test_wrong_premises_rejected(bakery):
+def test_recommendation_mismatched_premises_raises_record_error(bakery):
     case, assessment = bakery
     other = assessment.model_copy(update={"premises_id": "another"})
 
     with pytest.raises(RecordError, match="different reviews"):
-        recommendation_agent(case, other, Mock(), Mock())
+        recommendation_agent(
+            case, other, _TextModel(_unexpected_review), _TextModel(_unexpected_review)
+        )
 
 
-def test_provider_timeout_escalates(bakery):
-    optimizer = Mock()
-    optimizer.complete_text.side_effect = TimeoutError("timed out")
+def _recommendation_provider_timeout(bakery):
+    def timeout(_text: str) -> Completion:
+        raise TimeoutError("timed out")
 
-    result = recommendation_agent(*bakery, optimizer, Mock())
+    optimizer = _TextModel(timeout)
 
-    assert (result.escalation, optimizer.complete_text.call_count) == (
-        "Recommendation review failed: timed out",
-        2,
-    )
+    result = recommendation_agent(*bakery, optimizer, _TextModel(_unexpected_review))
+
+    return result, optimizer
+
+
+def test_recommendation_provider_timeout_reports_escalation(bakery):
+    result, _ = _recommendation_provider_timeout(bakery)
+
+    assert result.escalation == "Recommendation review failed: timed out"
+
+
+def test_recommendation_provider_timeout_retries_optimizer(bakery):
+    _, optimizer = _recommendation_provider_timeout(bakery)
+
+    assert optimizer.calls == 2
 
 
 @pytest.mark.parametrize(
@@ -138,6 +188,7 @@ def test_provider_timeout_escalates(bakery):
         ([], None, "Identify the missing evidence"),
         ([], "No inspection", "single category"),
     ],
+    ids=["unopened-record", "unexplained-missing-evidence", "unsupported-category"],
 )
 def test_rubric_rejects_unsupported_cooking_assessment(bakery, ids, missing, message):
     from src.agents.risk_scoring.rubric import AssessmentError
@@ -156,7 +207,7 @@ def test_rubric_rejects_unsupported_cooking_assessment(bakery, ids, missing, mes
         )
 
 
-def test_saved_case_recommendation_cli(bakery, monkeypatch, tmp_path, capsys):
+def _saved_case_recommendation_cli(bakery, monkeypatch, tmp_path, capsys):
     import runpy
     import sys
 
@@ -177,13 +228,28 @@ def test_saved_case_recommendation_cli(bakery, monkeypatch, tmp_path, capsys):
 
     runpy.run_module("src.agents.recommendation.__main__", run_name="__main__")
 
-    assert (decide.call_args.args[:2], json.loads(capsys.readouterr().out)["memo"]) == (
-        (case, assessment),
-        APPROVE,
+    return decide, case, assessment
+
+
+def test_saved_case_recommendation_cli_passes_saved_packet_and_report(
+    bakery, monkeypatch, tmp_path, capsys
+):
+    decide, case, assessment = _saved_case_recommendation_cli(
+        bakery, monkeypatch, tmp_path, capsys
     )
 
+    assert decide.call_args.args[:2] == (case, assessment)
 
-def test_saved_case_scoring_cli(bakery, monkeypatch, tmp_path, capsys):
+
+def test_saved_case_recommendation_cli_prints_memo(
+    bakery, monkeypatch, tmp_path, capsys
+):
+    _, _, _ = _saved_case_recommendation_cli(bakery, monkeypatch, tmp_path, capsys)
+
+    assert json.loads(capsys.readouterr().out)["memo"] == APPROVE
+
+
+def _saved_case_scoring_cli(bakery, monkeypatch, tmp_path, capsys):
     import runpy
     import sys
 
@@ -198,7 +264,20 @@ def test_saved_case_scoring_cli(bakery, monkeypatch, tmp_path, capsys):
 
     runpy.run_module("src.agents.risk_scoring.__main__", run_name="__main__")
 
-    assert (score.call_args.args[0], json.loads(capsys.readouterr().out)) == (
-        case,
-        assessment.model_dump(mode="json"),
-    )
+    return score, case, assessment
+
+
+def test_saved_case_scoring_cli_passes_saved_packet(
+    bakery, monkeypatch, tmp_path, capsys
+):
+    score, case, _ = _saved_case_scoring_cli(bakery, monkeypatch, tmp_path, capsys)
+
+    assert score.call_args.args[0] == case
+
+
+def test_saved_case_scoring_cli_prints_assessment(
+    bakery, monkeypatch, tmp_path, capsys
+):
+    _, _, assessment = _saved_case_scoring_cli(bakery, monkeypatch, tmp_path, capsys)
+
+    assert json.loads(capsys.readouterr().out) == assessment.model_dump(mode="json")

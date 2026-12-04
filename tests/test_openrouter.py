@@ -27,6 +27,7 @@ from src.providers.openrouter import OpenRouter, OpenRouterError
         ),
         ("I own Cedar Bakery.", "Cedar Bakery", None, "test/model"),
     ],
+    ids=["default-model", "override-model"],
 )
 def test_client_sends_structured_claims_request(
     monkeypatch: pytest.MonkeyPatch,
@@ -40,7 +41,8 @@ def test_client_sends_structured_claims_request(
 
     def send(request: Request, *, timeout: float) -> BytesIO:
         data = request.data
-        assert isinstance(data, bytes)
+        if not isinstance(data, bytes):
+            raise TypeError("Expected a byte-encoded request body")
         sent.append(
             (
                 request.full_url,
@@ -171,6 +173,7 @@ def test_client_rejects_truncated_model_reply(monkeypatch: pytest.MonkeyPatch) -
             },
         ),
     ],
+    ids=["pdf", "png"],
 )
 def test_client_sends_multimodal_input(
     monkeypatch: pytest.MonkeyPatch, name: str, media_type: str, expected: object
@@ -178,7 +181,8 @@ def test_client_sends_multimodal_input(
     messages: list[object] = []
 
     def send(request: Request, *, timeout: float) -> BytesIO:
-        assert isinstance(request.data, bytes)
+        if not isinstance(request.data, bytes):
+            raise TypeError("Expected a byte-encoded request body")
         messages.extend(json.loads(request.data)["messages"])
         return BytesIO(
             b'{"model":"test/model","choices":[{"finish_reason":"stop",'
@@ -221,6 +225,15 @@ def test_client_sends_multimodal_input(
             b'{"model":"test","usage":{"prompt_tokens":1,"completion_tokens":1},"choices":[{"finish_reason":"stop","message":{"content":""}}]}',
             "incomplete",
         ),
+    ],
+    ids=[
+        "invalid-json",
+        "null",
+        "empty-object",
+        "missing-choices",
+        "empty-choices",
+        "missing-message",
+        "empty-content",
     ],
 )
 def test_invalid_provider_reply(monkeypatch, reply, message):

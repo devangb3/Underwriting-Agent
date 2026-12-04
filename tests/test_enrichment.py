@@ -1,4 +1,5 @@
 import json
+from contextlib import suppress
 from datetime import date
 from unittest.mock import Mock
 
@@ -27,7 +28,7 @@ DINER = Application(
 )
 
 
-def tool_call(identifier: str, tool: str, **arguments: object) -> ToolCall:
+def _tool_call(identifier: str, tool: str, **arguments: object) -> ToolCall:
     return ToolCall.model_validate(
         {
             "id": identifier,
@@ -52,15 +53,15 @@ class FixtureModel:
         scope = {"premises_id": "D17", "as_of": cutoff}
         content = None
         if not outputs:
-            calls = [tool_call("site", "list_premises")]
+            calls = [_tool_call("site", "list_premises")]
         elif "job" not in outputs:
             calls = [
-                tool_call("job", "service_records", **scope, document_ids=["W21"]),
-                tool_call("inspection", "inspections", **scope, document_ids=["I41"]),
+                _tool_call("job", "service_records", **scope, document_ids=["W21"]),
+                _tool_call("inspection", "inspections", **scope, document_ids=["I41"]),
             ]
         elif "test" not in outputs:
             ref = outputs["job"]["records"][0]["references"][0].split(":")[1]
-            calls = [tool_call("test", "service_records", **scope, document_ids=[ref])]
+            calls = [_tool_call("test", "service_records", **scope, document_ids=[ref])]
         else:
             calls = []
             ids = [
@@ -89,9 +90,11 @@ class FixtureModel:
         )
 
 
+@pytest.mark.integration
 @pytest.mark.parametrize(
     ("day", "expected"),
     [(EARLY, ["W21", "I41"]), (date(2026, 11, 12), ["W21", "I41", "S22"])],
+    ids=["before-publication", "after-publication"],
 )
 def test_model_follows_a_returned_reference(
     services: EvidenceClient, day: date, expected: list[str]
@@ -103,6 +106,7 @@ def test_model_follows_a_returned_reference(
     assert report.summary.evidence_ids == expected
 
 
+@pytest.mark.integration
 def test_only_model_requested_tools_execute(
     services: EvidenceClient, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -123,6 +127,7 @@ def test_only_model_requested_tools_execute(
     ]
 
 
+@pytest.mark.integration
 @pytest.mark.parametrize("source", SOURCES)
 def test_provider_rejects_unknown_premises(
     services: EvidenceClient, source: str
@@ -143,6 +148,7 @@ def test_provider_rejects_unknown_premises(
         services.call(source.replace("-", "_"), dict(params))
 
 
+@pytest.mark.integration
 def test_resolution_requires_matching_insured(services: EvidenceClient) -> None:
     application = Application(
         "Other diner", property_details={PropertyField.PREMISES: "D17"}
@@ -152,8 +158,13 @@ def test_resolution_requires_matching_insured(services: EvidenceClient) -> None:
         resolve(application, services.call("list_premises", {}))
 
 
-@pytest.mark.parametrize("retries", [0, 1, 3])
-def test_unavailable_source_retries_then_escalates(
+SOURCE_RETRY_LIMITS = pytest.mark.parametrize(
+    "retries", [0, 1, 3], ids=["no-retries", "one-retry", "three-retries"]
+)
+
+
+@SOURCE_RETRY_LIMITS
+def test_unavailable_source_retries_then_escalates_raises_evidenceclienterror(
     monkeypatch: pytest.MonkeyPatch,
     retries: int,
 ) -> None:
@@ -164,6 +175,22 @@ def test_unavailable_source_retries_then_escalates(
     with (
         evidence_client() as client,
         pytest.raises(EvidenceClientError, match=f"Attempts made: {retries + 1}"),
+    ):
+        client.call("list_premises", {})
+
+
+@SOURCE_RETRY_LIMITS
+def test_unavailable_source_retries_then_escalates(
+    monkeypatch: pytest.MonkeyPatch,
+    retries: int,
+) -> None:
+    monkeypatch.setattr("src.config.MAX_RETRIES", retries)
+    transport = Mock(side_effect=TimeoutError)
+    monkeypatch.setattr("src.providers.evidence_mcp._connect", transport)
+
+    with (
+        evidence_client() as client,
+        suppress(EvidenceClientError),
     ):
         client.call("list_premises", {})
 
@@ -197,6 +224,7 @@ def test_service_lookup_rejects_an_unrequested_document() -> None:
         )
 
 
+@pytest.mark.integration
 def test_loss_run_rejects_unknown_insured(services: EvidenceClient) -> None:
     params = {
         "premises_id": "D17",
@@ -210,12 +238,14 @@ def test_loss_run_rejects_unknown_insured(services: EvidenceClient) -> None:
         services.call("loss_runs", dict(params))
 
 
+@pytest.mark.integration
 def test_missing_attachment_is_reported(services: EvidenceClient) -> None:
     report = research(DINER, EARLY, FixtureModel())
 
     assert report.missing_documents == ["service-records:S22"]
 
 
+@pytest.mark.integration
 def test_catalog_hides_document_bodies(services: EvidenceClient) -> None:
     result = services.call(
         "inspections",
@@ -229,6 +259,7 @@ def test_catalog_hides_document_bodies(services: EvidenceClient) -> None:
     }
 
 
+@pytest.mark.integration
 @pytest.mark.parametrize(
     ("query", "expected"),
     [
@@ -236,6 +267,7 @@ def test_catalog_hides_document_bodies(services: EvidenceClient) -> None:
         ("unrecordedserial", []),
         ("DE-71", []),
     ],
+    ids=["matching-title", "unknown-serial", "other-premises"],
 )
 def test_archive_search_stays_within_premises(
     services: EvidenceClient, query: str, expected: list[str]
@@ -253,28 +285,31 @@ def test_archive_search_stays_within_premises(
     assert [row["id"] for row in Evidence.model_validate(result).records] == expected
 
 
+@pytest.mark.integration
 @pytest.mark.parametrize(
     "args",
     [
         {"as_of": "2026-11-12", "premises_id": "D17"},
         {"as_of": "2026-11-11", "premises_id": "F24"},
     ],
+    ids=["different-cutoff", "different-premises"],
 )
 def test_scope_violation_is_not_dispatched(
     services: EvidenceClient, args: Message
 ) -> None:
     case = Investigation(DINER, EARLY, services)
-    case.execute(tool_call("site", "list_premises"))
+    case.execute(_tool_call("site", "list_premises"))
 
     with pytest.raises(EvidenceClientError, match="matched premises"):
-        case.execute(tool_call("bad", "inspections", **args))
+        case.execute(_tool_call("bad", "inspections", **args))
 
 
+@pytest.mark.integration
 def test_summary_rejects_unopened_citation(services: EvidenceClient) -> None:
     case = Investigation(DINER, EARLY, services)
-    case.execute(tool_call("site", "list_premises"))
+    case.execute(_tool_call("site", "list_premises"))
     case.execute(
-        tool_call(
+        _tool_call(
             "job",
             "service_records",
             premises_id="D17",
@@ -302,20 +337,22 @@ def test_invalid_premises_directory():
         ("unknown", "{}", "Unknown evidence tool"),
         ("inspections", "{}", "Identify the applicant"),
     ],
+    ids=["nonobject-arguments", "unknown-tool", "unresolved-premises"],
 )
 def test_investigation_checks_tool_requests(tool, arguments, error):
     case = Investigation(DINER, EARLY, Mock())
-    call = tool_call("lookup", tool)
+    call = _tool_call("lookup", tool)
     call.function.arguments = arguments
 
     with pytest.raises(EvidenceClientError, match=error):
         case.execute(call)
 
 
+@pytest.mark.integration
 def test_investigation_checks_loss_scope(services):
     case = Investigation(DINER, EARLY, services)
-    case.execute(tool_call("site", "list_premises"))
-    call = tool_call(
+    case.execute(_tool_call("site", "list_premises"))
+    call = _tool_call(
         "loss",
         "loss_runs",
         premises_id="D17",
@@ -327,6 +364,7 @@ def test_investigation_checks_loss_scope(services):
         case.execute(call)
 
 
+@pytest.mark.integration
 @pytest.mark.parametrize(
     ("documents", "citations", "error"),
     [
@@ -338,13 +376,14 @@ def test_investigation_checks_loss_scope(services):
             "from service-records",
         ),
     ],
+    ids=["no-premises", "no-gap-disclosure", "uncited-source"],
 )
 def test_summary_requires_supported_findings(services, documents, citations, error):
     case = Investigation(DINER, EARLY, services)
-    case.execute(tool_call("site", "list_premises"))
+    case.execute(_tool_call("site", "list_premises"))
     for tool, doc in documents:
         case.execute(
-            tool_call(
+            _tool_call(
                 doc,
                 tool,
                 premises_id="D17",
@@ -368,6 +407,13 @@ def test_summary_requires_supported_findings(services, documents, citations, err
         ("inspections", {}, {"system_id": None}),
         ("inspections", {"catalog": True}, {"title": None}),
         ("loss-runs", {}, {"insured_id": "wrong"}),
+    ],
+    ids=[
+        "future-record",
+        "malformed-reference",
+        "missing-system",
+        "missing-catalog-title",
+        "wrong-insured",
     ],
 )
 def test_provider_record_validation(source, params, change):
@@ -393,11 +439,12 @@ def test_provider_record_validation(source, params, change):
         validate_evidence(source, site, EARLY, params, response)
 
 
-@pytest.mark.parametrize("catalog", [True, False])
+@pytest.mark.integration
+@pytest.mark.parametrize("catalog", [True, False], ids=["catalog", "full-record"])
 def test_matching_loss_run_is_accepted(services, catalog):
     case = Investigation(DINER, EARLY, services)
-    case.execute(tool_call("site", "list_premises"))
-    call = tool_call(
+    case.execute(_tool_call("site", "list_premises"))
+    call = _tool_call(
         "history",
         "loss_runs",
         premises_id="D17",
@@ -430,7 +477,7 @@ def test_provider_response_must_match_requested_site():
         validate_evidence("inspections", site, EARLY, {}, response)
 
 
-def research_turn(*calls, content=None):
+def _research_turn(*calls, content=None):
     return ToolTurn.model_validate(
         dict(
             message=dict(role="assistant", tool_calls=calls, content=content),
@@ -440,16 +487,18 @@ def research_turn(*calls, content=None):
     )
 
 
+@pytest.mark.integration
 @pytest.mark.parametrize(
     ("reply", "error"),
     [
-        (research_turn(content="{}"), "could not be validated"),
+        (_research_turn(content="{}"), "could not be validated"),
         (
-            research_turn(*[tool_call(str(i), "list_premises") for i in range(65)]),
+            _research_turn(*[_tool_call(str(i), "list_premises") for i in range(65)]),
             "tool call limit",
         ),
-        (research_turn(tool_call("unsupported", "unknown")), "turn limit"),
+        (_research_turn(_tool_call("unsupported", "unknown")), "turn limit"),
     ],
+    ids=["invalid-summary", "excessive-tool-calls", "unsupported-tool"],
 )
 def test_research_bounds_invalid_model_responses(services, reply, error):
     model = Mock()
@@ -459,11 +508,21 @@ def test_research_bounds_invalid_model_responses(services, reply, error):
         research(DINER, EARLY, model)
 
 
-def test_persistent_research_timeout_is_retried_once(services):
+@pytest.mark.integration
+def test_persistent_research_timeout_is_retried_once_raises_timeouterror(services):
     model = Mock()
     model.tool_turn.side_effect = TimeoutError("offline")
 
     with pytest.raises(TimeoutError, match="offline"):
+        research(DINER, EARLY, model)
+
+
+@pytest.mark.integration
+def test_persistent_research_timeout_is_retried_once(services):
+    model = Mock()
+    model.tool_turn.side_effect = TimeoutError("offline")
+
+    with suppress(TimeoutError):
         research(DINER, EARLY, model)
 
     assert model.tool_turn.call_count == 2

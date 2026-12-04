@@ -1,5 +1,7 @@
+from collections.abc import Iterator
 from dataclasses import dataclass
 from datetime import date
+from itertools import repeat
 
 import pytest
 
@@ -10,8 +12,8 @@ from src.models.schemas import LlmResponse
 
 
 @dataclass(frozen=True)
-class StubModel:
-    content: str
+class _StubModel:
+    replies: Iterator[str]
 
     def complete(
         self,
@@ -21,7 +23,7 @@ class StubModel:
         response_model: type[LlmResponse],
         response_schema: dict[str, object] | None = None,
     ) -> Completion:
-        return Completion(self.content, "stub/model", None, 10, 5, None)
+        return Completion(next(self.replies), "stub/model", None, 10, 5, None)
 
 
 @pytest.mark.parametrize(
@@ -38,11 +40,12 @@ class StubModel:
             None,
         ),
     ],
+    ids=["dated-repair", "no-repair-date"],
 )
 def test_extract_application_preserves_reported_claims(
     narrative: str, response: str, repair: date | None
 ) -> None:
-    model = StubModel(response)
+    model = _StubModel(repeat(response))
 
     application, _ = extract_application(narrative, model)
 
@@ -67,18 +70,25 @@ def test_extract_application_preserves_reported_claims(
             "YYYY-MM-DD",
         ),
     ],
+    ids=[
+        "invalid-json",
+        "missing-fields",
+        "null-restaurant",
+        "impossible-date",
+        "compact-date",
+    ],
 )
 def test_extract_application_rejects_invalid_model_claims(
     response: str, message: str
 ) -> None:
-    model = StubModel(response)
+    model = _StubModel(repeat(response))
 
     with pytest.raises(IntakeError, match=message):
         extract_application("I own a diner.", model)
 
 
 def test_extract_application_requires_narrative() -> None:
-    model = StubModel("unused")
+    model = _StubModel(iter(("unused",)))
 
     with pytest.raises(IntakeError, match="Application text is required"):
         extract_application("  ", model)
@@ -86,8 +96,12 @@ def test_extract_application_requires_narrative() -> None:
 
 def test_extract_application_keeps_distinct_incidents() -> None:
     narrative = "Maple Diner had a kitchen fire in June and a break-in in August."
-    model = StubModel(
-        '{"restaurant":"Maple Diner","reported_repair":null,"property_details": [], "incidents":["Kitchen fire in June","Break-in in August"]}'
+    model = _StubModel(
+        iter(
+            (
+                '{"restaurant":"Maple Diner","reported_repair":null,"property_details": [], "incidents":["Kitchen fire in June","Break-in in August"]}',
+            )
+        )
     )
 
     application, _ = extract_application(narrative, model)
@@ -98,14 +112,9 @@ def test_extract_application_keeps_distinct_incidents() -> None:
 
 
 def test_intake_recovers_from_malformed_repair_date() -> None:
-    from unittest.mock import Mock
-
     rejected = '{"restaurant":"Maple Diner","property_details":[],"incidents":[],"reported_repair":"November 10, 2026"}'
     corrected = rejected.replace("November 10, 2026", "2026-11-10")
-    model = Mock()
-    model.complete.side_effect = [
-        Completion(reply, "stub", None, 8, 3, None) for reply in (rejected, corrected)
-    ]
+    model = _StubModel(iter((rejected, corrected)))
 
     application, _ = extract_application(
         "Maple Diner repaired F1 on November 10, 2026.", model

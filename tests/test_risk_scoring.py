@@ -1,22 +1,24 @@
 import json
+from collections.abc import Callable
+from contextlib import suppress
+from copy import deepcopy
 from pathlib import Path
-from unittest.mock import Mock
 
 import pytest
 
 from src.agents.risk_scoring.agent import ScoringError, score_risk
 from src.agents.risk_scoring.records import Case, ReadRequest, RecordError, RecordStore
-from src.models.tool_chat import ToolTurn
+from src.models.tool_chat import Message, ToolTurn
 
 PACKETS = Path(__file__).resolve().parents[1] / "examples" / "risk_scoring"
 
 
-def packet(site: str) -> Case:
+def _packet(site: str) -> Case:
     return Case.model_validate_json((PACKETS / f"{site}.json").read_bytes())
 
 
 def test_open_requested_record():
-    store = RecordStore(packet("F24"))
+    store = RecordStore(_packet("F24"))
 
     result = store.get_records(ReadRequest(ids=["FS1"]))
 
@@ -24,13 +26,13 @@ def test_open_requested_record():
 
 
 def test_unknown_record_fails():
-    store = RecordStore(packet("B12"))
+    store = RecordStore(_packet("B12"))
 
     with pytest.raises(RecordError, match="Unknown record IDs"):
         store.get_records(ReadRequest(ids=["BI1", "FS1"]))
 
 
-def turn(content=None, calls=()):
+def _turn(content=None, calls=()):
     return ToolTurn.model_validate(
         dict(
             model="fixture",
@@ -40,8 +42,8 @@ def turn(content=None, calls=()):
     )
 
 
-def lookup(call_id, ids):
-    return turn(
+def _lookup(call_id, ids):
+    return _turn(
         calls=[
             dict(
                 id=call_id,
@@ -52,7 +54,23 @@ def lookup(call_id, ids):
     )
 
 
-def scoring_model(
+class _ToolModel:
+    def __init__(self, respond: Callable[[list[Message]], ToolTurn]):
+        self._respond = respond
+        self.requests: list[list[Message]] = []
+
+    def tool_turn(
+        self, messages: list[Message], tools: list[Message], final_schema: Message
+    ) -> ToolTurn:
+        self.requests.append(deepcopy(messages))
+        return self._respond(messages)
+
+
+def _offline(_messages: list[Message]) -> ToolTurn:
+    raise TimeoutError
+
+
+def _scoring_model(
     exposure,
     cooking,
     suppression,
@@ -62,24 +80,22 @@ def scoring_model(
     loss_finding,
     loss_categories,
 ):
-    def respond(messages, tools, schema):
+    def respond(messages: list[Message]) -> ToolTurn:
         last = messages[-1]
         if last["role"] == "user":
             ids = list(dict.fromkeys([*cooking, *suppression, *exhaust, carrier]))
-            return lookup("initial", ids)
-        result = json.loads(last["content"])
+            return _lookup("initial", ids)
+        result = json.loads(str(last["content"]))
         if last["tool_call_id"] == "initial":
             history = next(record for record in result if record["id"] == carrier)
             references = [ref.split(":")[1] for ref in history["references"]]
-            return lookup("carrier_followup", references)
+            return _lookup("carrier_followup", references)
 
         # Use only records actually returned by the follow-up. An absent
         # attachment leaves the carrier listing as the sole loss citation.
         citations = [carrier]
         if isinstance(result, list):
             citations.extend(record["id"] for record in result)
-        else:
-            assert "Unknown record IDs" in result["error"]
 
         reason, missing = loss_finding
         findings = dict(
@@ -109,14 +125,40 @@ def scoring_model(
             for control in controls
             for loss in loss_categories
         ]
-        return turn(json.dumps(dict(**findings, scenarios=scenarios)))
+        return _turn(json.dumps(dict(**findings, scenarios=scenarios)))
 
-    model = Mock()
-    model.tool_turn.side_effect = respond
-    return model
+    return _ToolModel(respond)
 
 
-@pytest.mark.parametrize(
+def _score_risk_with_saved_packet(
+    site,
+    exposure,
+    cooking,
+    suppression,
+    exhaust,
+    loss_ids,
+    controls,
+    loss_reason,
+    expected,
+):
+    case = _packet(site)
+    model = _scoring_model(
+        exposure,
+        cooking,
+        suppression,
+        exhaust,
+        loss_ids[0],
+        controls,
+        (loss_reason, None),
+        ["zero"],
+    )
+
+    assessment = score_risk(case, model)
+
+    return assessment
+
+
+SCORING_CASES = pytest.mark.parametrize(
     (
         "site",
         "exposure",
@@ -163,8 +205,12 @@ def scoring_model(
             [4, 14],
         ),
     ],
+    ids=["bakery", "takeaway", "diner"],
 )
-def test_score_saved_packet(
+
+
+@SCORING_CASES
+def test_score_risk_with_saved_packet_cites_loss_evidence(
     site,
     exposure,
     cooking,
@@ -175,28 +221,50 @@ def test_score_saved_packet(
     loss_reason,
     expected,
 ):
-    case = packet(site)
-    model = scoring_model(
+    assessment = _score_risk_with_saved_packet(
+        site,
         exposure,
         cooking,
         suppression,
         exhaust,
-        loss_ids[0],
-        controls,
-        (loss_reason, None),
-        ["zero"],
-    )
-
-    assessment = score_risk(case, model)
-
-    assert (assessment.findings.losses.evidence_ids, assessment.possible_totals) == (
         loss_ids,
+        controls,
+        loss_reason,
         expected,
     )
 
+    assert assessment.findings.losses.evidence_ids == loss_ids
 
-def test_missing_incident_disposition_leaves_fire_count_unresolved():
-    case = packet("F24")
+
+@SCORING_CASES
+def test_score_risk_with_saved_packet_computes_possible_totals(
+    site,
+    exposure,
+    cooking,
+    suppression,
+    exhaust,
+    loss_ids,
+    controls,
+    loss_reason,
+    expected,
+):
+    assessment = _score_risk_with_saved_packet(
+        site,
+        exposure,
+        cooking,
+        suppression,
+        exhaust,
+        loss_ids,
+        controls,
+        loss_reason,
+        expected,
+    )
+
+    assert assessment.possible_totals == expected
+
+
+def _score_risk_with_missing_incident_disposition():
+    case = _packet("F24")
     carrier_batch = next(
         batch for batch in case.evidence if batch.provider == "loss-runs"
     )
@@ -204,7 +272,7 @@ def test_missing_incident_disposition_leaves_fire_count_unresolved():
         record for record in carrier_batch.records if record.id != "FA1"
     ]
     missing = "Adjuster disposition for occurrence C-118"
-    model = scoring_model(
+    model = _scoring_model(
         "frying_wok_solid_fuel",
         ["FI1"],
         ["FI1", "FO2", "FD2"],
@@ -221,21 +289,50 @@ def test_missing_incident_disposition_leaves_fire_count_unresolved():
     assessment = score_risk(case, model)
 
     losses = assessment.findings.losses
-    assert (
-        losses.evidence_ids,
-        losses.missing_evidence,
-        assessment.possible_totals,
-    ) == (["FL1"], missing, [14, 15])
+
+    return losses, missing, assessment, model
 
 
-def test_first_turn_contains_only_case_context_and_metadata():
-    model = Mock()
-    model.tool_turn.side_effect = TimeoutError()
-    case = packet("B12")
+def test_score_risk_with_missing_incident_disposition_cites_carrier_record():
+    losses, _, _, _ = _score_risk_with_missing_incident_disposition()
+
+    assert losses.evidence_ids == ["FL1"]
+
+
+def test_score_risk_with_missing_incident_disposition_describes_missing_evidence():
+    losses, missing, _, _ = _score_risk_with_missing_incident_disposition()
+
+    assert losses.missing_evidence == missing
+
+
+def test_score_risk_with_missing_incident_disposition_computes_score_range():
+    _, _, assessment, _ = _score_risk_with_missing_incident_disposition()
+
+    assert assessment.possible_totals == [14, 15]
+
+
+def test_score_risk_with_missing_incident_disposition_reports_unknown_record():
+    _, _, _, model = _score_risk_with_missing_incident_disposition()
+    feedback = json.loads(str(model.requests[-1][-1]["content"]))
+
+    assert "Unknown record IDs" in feedback["error"]
+
+
+def test_score_risk_on_provider_timeout_raises_scoring_error():
+    model = _ToolModel(_offline)
+    case = _packet("B12")
 
     with pytest.raises(ScoringError):
         score_risk(case, model)
-    first = json.loads(model.tool_turn.call_args_list[0].args[0][1]["content"])
+
+
+def test_score_risk_on_first_turn_sends_metadata():
+    model = _ToolModel(_offline)
+    case = _packet("B12")
+
+    with suppress(ScoringError):
+        score_risk(case, model)
+    first = json.loads(str(model.requests[0][1]["content"]))
 
     assert set(first["record_index"][0]) == {"id", "title", "provider", "available_at"}
 
@@ -247,11 +344,12 @@ def test_first_turn_contains_only_case_context_and_metadata():
         ("date", "Future record"),
         ("conflict", "Conflicting versions"),
     ],
+    ids=["different-premises", "future-record", "conflicting-records"],
 )
 def test_record_store_rejects_inconsistent_packet(change, error):
     from datetime import timedelta
 
-    case = packet("B12")
+    case = _packet("B12")
     batch = case.evidence[0]
     record = batch.records[0]
     if change == "premises":
@@ -266,7 +364,7 @@ def test_record_store_rejects_inconsistent_packet(change, error):
 
 
 def test_identical_record_is_indexed_once():
-    case = packet("B12")
+    case = _packet("B12")
     batch = case.evidence[0]
     record = batch.records[0]
     batch.records.append(record)
@@ -276,25 +374,39 @@ def test_identical_record_is_indexed_once():
     assert [item["id"] for item in store.index].count(record.id) == 1
 
 
-def test_scoring_requests_one_correction_for_invalid_findings():
-    model = Mock()
-    model.tool_turn.return_value = turn("{}")
+def test_score_risk_with_invalid_findings_raises_scoring_error():
+    model = _ToolModel(lambda _: _turn("{}"))
 
     with pytest.raises(ScoringError, match="failed validation"):
-        score_risk(packet("B12"), model)
-
-    assert model.tool_turn.call_count == 2
+        score_risk(_packet("B12"), model)
 
 
-def test_unknown_tool_returns_feedback_until_inspection_budget_expires():
-    model = Mock()
-    reply = lookup("lookup", ["BI1"])
+def test_score_risk_with_invalid_findings_requests_one_correction():
+    model = _ToolModel(lambda _: _turn("{}"))
+
+    with suppress(ScoringError):
+        score_risk(_packet("B12"), model)
+
+    assert len(model.requests) == 2
+
+
+def test_score_risk_with_unknown_tool_raises_at_budget_limit():
+    reply = _lookup("lookup", ["BI1"])
     reply.message.tool_calls[0].function.name = "unknown"
-    model.tool_turn.return_value = reply
+    model = _ToolModel(lambda _: reply)
 
     with pytest.raises(ScoringError, match="budget exhausted"):
-        score_risk(packet("B12"), model)
+        score_risk(_packet("B12"), model)
 
-    assert json.loads(model.tool_turn.call_args.args[0][-1]["content"]) == {
+
+def test_score_risk_with_unknown_tool_returns_feedback():
+    reply = _lookup("lookup", ["BI1"])
+    reply.message.tool_calls[0].function.name = "unknown"
+    model = _ToolModel(lambda _: reply)
+
+    with suppress(ScoringError):
+        score_risk(_packet("B12"), model)
+
+    assert json.loads(str(model.requests[-1][-1]["content"])) == {
         "error": "Unknown scoring tool."
     }

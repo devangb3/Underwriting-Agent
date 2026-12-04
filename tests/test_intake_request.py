@@ -17,6 +17,7 @@ from src.views.intake_request import parse_request
         ),
         ("report.txt", b"Repair reported.", "Repair reported."),
     ],
+    ids=["pdf", "text"],
 )
 def test_parse_request_routes_upload(
     name: str, content: bytes, expected: object
@@ -41,6 +42,7 @@ def test_parse_request_routes_upload(
         ("report.docx", "aGVsbG8=", "Attach a PDF"),
         ("report.txt", "/w==", "UTF-8"),
     ],
+    ids=["wrong-signature", "invalid-base64", "unsupported-extension", "invalid-utf8"],
 )
 def test_parse_request_rejects_invalid_upload(
     name: str, encoded: str, expected: str
@@ -75,6 +77,13 @@ def test_parse_request_rejects_invalid_upload(
             "existing answer",
         ),
     ],
+    ids=[
+        "null-body",
+        "missing-fields",
+        "oversized-message",
+        "blank-message",
+        "orphaned-alternative",
+    ],
 )
 def test_invalid_intake_request(body, error):
     with pytest.raises(IntakeError, match=error):
@@ -89,6 +98,7 @@ def test_invalid_intake_request(body, error):
         ("report.txt", b"a" * 65537, "64 KB"),
         ("report.txt", b"\x00", "plain text"),
     ],
+    ids=["missing-filename", "empty-file", "oversized-file", "binary-text"],
 )
 def test_attachment_limits(name, content, error):
     payload = dict(
@@ -107,6 +117,7 @@ def test_attachment_limits(name, content, error):
         ("photo.jpg", "image/jpeg", b"\xff\xd8\xff"),
         ("photo.webp", "image/webp", b"RIFF0000WEBP"),
     ],
+    ids=["jpeg", "webp"],
 )
 def test_supported_image_signatures(name, media, content):
     payload = dict(

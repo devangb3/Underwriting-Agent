@@ -23,6 +23,7 @@ def test_load_llm_json_parses_application_claims() -> None:
             "invalid application claims",
         ),
     ],
+    ids=["invalid-json", "missing-fields", "unexpected-field"],
 )
 def test_load_llm_json_rejects_invalid_payload(content: str, message: str) -> None:
     with pytest.raises(IntakeError, match=message):
@@ -39,6 +40,7 @@ def test_load_llm_json_rejects_invalid_payload(content: str, message: str) -> No
             "each property field",
         ),
     ],
+    ids=["compact-date", "blank-restaurant", "duplicate-property"],
 )
 def test_extracted_claim_constraints(overrides, message):
     from pydantic import ValidationError
