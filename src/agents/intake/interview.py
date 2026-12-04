@@ -15,6 +15,7 @@ from src.models.schemas import (
     IntakeQuestion,
     intake_question_schema,
 )
+from src.observability import observed
 
 type Field = IntakeField
 
@@ -104,6 +105,15 @@ def next_question(
     return Question(answer.field, answer.text.strip())
 
 
+@observed(
+    "intake.advance",
+    "AGENT",
+    "draft",
+    "message",
+    "previous_question",
+    "document",
+    "document_text",
+)
 def advance_intake(
     draft: Draft,
     message: str,

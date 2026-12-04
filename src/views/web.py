@@ -10,6 +10,7 @@ from typing import cast
 
 from src.agents.intake.errors import IntakeError, OutsideIntakeScope
 from src.agents.intake.interview import advance_intake
+from src.observability import configure_tracing
 from src.providers.openrouter import OpenRouter, OpenRouterError
 from src.views.intake_request import MAX_REQUEST_BYTES, parse_request
 
@@ -125,6 +126,7 @@ class IntakeHandler(BaseHTTPRequestHandler):
 
 
 def main() -> None:
+    configure_tracing()
     parser = ArgumentParser(description="Run the local intake workspace.")
     parser.add_argument("--host", default="127.0.0.1")
     parser.add_argument("--port", type=int, default=48763)

@@ -24,6 +24,12 @@ docker compose run --rm -v "$PWD/D17-assessment.json:/tmp/assessment.json:ro" in
 
 Use `docker compose logs` to inspect the services and `docker compose down` to stop them.
 
+## Inspect agent traces
+
+Open the **underwriting-agent** project in [local Phoenix](http://127.0.0.1:6006). Each intake turn or standalone agent invocation creates an agent span with its inputs, output, and duration. Expand it to inspect model and tool calls, failures, token counts, and costs reported by OpenRouter. Uploaded images and PDFs appear as attachment metadata.
+
+The host commands export OTLP/HTTP to `http://127.0.0.1:6006/v1/traces`. Docker Desktop routes Compose commands through `host.docker.internal` to the same collector. Set `PHOENIX_COLLECTOR_ENDPOINT` to override the full URL or `PHOENIX_PROJECT_NAME` to change projects. When embedding the agents in another Python process, call `src.observability.configure_tracing()` once at startup.
+
 ## Run the intake agent
 
 ```sh
@@ -53,7 +59,7 @@ The command prints its JSON report to stdout. The enrichment app is the MCP host
 
 ### Inspect an investigation
 
-Inspect `trace` in the enrichment report for the model’s tool calls, arguments and results. The report also includes the retrieved evidence and any missing documents.
+The enrichment report includes retrieved evidence and missing documents. Open the enrichment span in Phoenix to inspect each lookup, its arguments, and its result.
 
 The server exposes `list_premises`, `inspections`, `service_records`, and `loss_runs`. Each evidence tool accepts `catalog=true` to list dated titles, `query` to search the scoped archive, and a `document_ids` list to open selected records. The model chooses which MCP tools to call and supplies their arguments. It sees each result before deciding whether to search further or return its report. The host caps each investigation at 24 model turns and 64 tool calls.
 
@@ -77,4 +83,4 @@ uv run --locked --env-file .env python -m src.agents.risk_scoring examples/risk_
 uv run --locked --env-file .env python -m src.agents.recommendation examples/risk_scoring/D17.json /tmp/D17-assessment.json
 ```
 
-The result includes the accepted memo or escalation reason and the individual model calls.
+The result includes the accepted memo or escalation reason. Phoenix shows each optimizer and evaluator attempt.

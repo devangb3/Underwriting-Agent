@@ -6,11 +6,13 @@ from datetime import date
 from src.agents.enrichment.research import research
 from src.agents.enrichment.sources import ResearchError
 from src.models.domain import Application, PropertyField
+from src.observability import configure_tracing
 from src.providers.evidence_mcp import EvidenceClientError
 from src.providers.openrouter import OpenRouter, OpenRouterError
 
 
 def main() -> None:
+    configure_tracing()
     parser = ArgumentParser(
         description="Research a restaurant's underwriting evidence."
     )

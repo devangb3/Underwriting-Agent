@@ -313,4 +313,4 @@ def test_summary_rejects_unopened_citation(services: EvidenceClient) -> None:
     )
 
     with pytest.raises(ValueError, match="opened documents"):
-        case.finish(summary, [])
+        case.finish(summary)

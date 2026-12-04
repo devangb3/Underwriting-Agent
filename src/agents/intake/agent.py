@@ -6,10 +6,12 @@ from src.agents.intake.prompts import load_prompt
 from src.models.domain import Application
 from src.models.language_model import Completion, StructuredModel
 from src.models.schemas import ApplicationClaims, load_llm_json
+from src.observability import observed
 
 INTAKE_INSTRUCTIONS = load_prompt("application_system.txt")
 
 
+@observed("intake.extract_application", "AGENT", "narrative")
 def extract_application(
     narrative: str, model: StructuredModel
 ) -> tuple[Application, Completion]:
