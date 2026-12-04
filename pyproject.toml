@@ -5,6 +5,7 @@ description = "Restaurant fire underwriting pipeline"
 requires-python = ">=3.12,<3.13"
 dependencies = [
     "anyio>=4.16,<5",
+    "arize-phoenix-otel>=0.15,<1",
     "httpx>=0.29.0",
     "mcp>=1.30,<2",
     "pydantic>=2.14.4",

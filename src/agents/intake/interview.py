@@ -15,6 +15,7 @@ from src.models.schemas import (
     IntakeQuestion,
     intake_question_schema,
 )
+from src.observability import observed
 
 type Field = IntakeField
 
@@ -52,12 +53,7 @@ def repair_label(value: str) -> str:
     return REPAIR_LABELS.get(value, value)
 
 
-def next_question(
-    draft: Draft,
-    model: StructuredModel,
-    previous_question: Question | None,
-    extraction_errors: list[dict[str, object]] | None = None,
-) -> Question | None:
+def unresolved_fields(draft: Draft) -> list[IntakeField]:
     unresolved: list[IntakeField] = []
     if draft.restaurant.value is None or draft.restaurant.alternative:
         unresolved.append("restaurant")
@@ -79,6 +75,16 @@ def next_question(
         unresolved.append("incidents")
     if draft.repair.value == DATE_NEEDED or draft.repair.alternative:
         unresolved.append("repair")
+    return unresolved
+
+
+def next_question(
+    draft: Draft,
+    model: StructuredModel,
+    previous_question: Question | None,
+    extraction_errors: list[dict[str, object]] | None = None,
+) -> Question | None:
+    unresolved = unresolved_fields(draft)
     if not unresolved:
         return None
 
@@ -104,6 +110,15 @@ def next_question(
     return Question(answer.field, answer.text.strip())
 
 
+@observed(
+    "intake.advance",
+    "AGENT",
+    "draft",
+    "message",
+    "previous_question",
+    "document",
+    "document_text",
+)
 def advance_intake(
     draft: Draft,
     message: str,

@@ -1,23 +1,16 @@
 """Bounded evaluator–optimizer review of one assessed case."""
 
 import json
-from dataclasses import dataclass, field
+from dataclasses import dataclass
 from pathlib import Path
-from time import monotonic
 
 from src.agents.risk_scoring.records import Case, RecordError, RecordStore
 from src.agents.risk_scoring.rubric import Assessment
-from src.models.language_model import Completion, TextModel
+from src.models.language_model import TextModel
+from src.observability import observed, record_value, tracer
 from src.providers.openrouter import OpenRouterError
 
 PROMPTS = Path(__file__).parent / "prompts"
-
-
-@dataclass
-class Call:
-    role: str
-    duration_seconds: float
-    completion: Completion
 
 
 @dataclass
@@ -27,26 +20,28 @@ class Result:
     policy: str = "P1"
     memo: str | None = None
     escalation: str | None = None
-    calls: list[Call] = field(default_factory=list)
 
 
 def _call(
     model: TextModel,
     role: str,
     payload: dict[str, object],
-    result: Result,
 ) -> str:
     instructions = (PROMPTS / "policy.txt").read_text() + (
         PROMPTS / f"{role}.txt"
     ).read_text()
-    start = monotonic()
-    completion = model.complete_text(
-        instructions=instructions, text=json.dumps(payload)
-    )
-    result.calls.append(Call(role, monotonic() - start, completion))
+    with tracer.start_as_current_span(
+        role, attributes={"openinference.span.kind": "AGENT"}
+    ) as span:
+        record_value(span, "input", payload)
+        completion = model.complete_text(
+            instructions=instructions, text=json.dumps(payload)
+        )
+        record_value(span, "output", completion.content)
     return completion.content.strip()
 
 
+@observed("recommendation", "AGENT", "case", "assessment")
 def recommendation_agent(
     case: Case,
     assessment: Assessment,
@@ -64,9 +59,9 @@ def recommendation_agent(
     result = Result(case.premises_id, case.as_of.isoformat())
     for _ in range(2):
         try:
-            memo = _call(optimizer, "optimize", request, result)
+            memo = _call(optimizer, "optimize", request)
             request = {**packet, "draft": memo}
-            feedback = _call(evaluator, "evaluate", request, result)
+            feedback = _call(evaluator, "evaluate", request)
             if feedback.casefold() == "accept":
                 result.memo = memo
                 return result

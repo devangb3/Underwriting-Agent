@@ -6,10 +6,13 @@ from src.agents.intake.prompts import load_prompt
 from src.models.domain import Application
 from src.models.language_model import Completion, StructuredModel
 from src.models.schemas import ApplicationClaims, load_llm_json
+from src.observability import observed
+from src.providers.openrouter import OpenRouterError
 
 INTAKE_INSTRUCTIONS = load_prompt("application_system.txt")
 
 
+@observed("intake.extract_application", "AGENT", "narrative")
 def extract_application(
     narrative: str, model: StructuredModel
 ) -> tuple[Application, Completion]:
@@ -17,11 +20,16 @@ def extract_application(
         raise IntakeError("Application text is required.")
     request = narrative
     for attempt in range(2):
-        completion = model.complete(
-            instructions=INTAKE_INSTRUCTIONS,
-            text=request,
-            response_model=ApplicationClaims,
-        )
+        try:
+            completion = model.complete(
+                instructions=INTAKE_INSTRUCTIONS,
+                text=request,
+                response_model=ApplicationClaims,
+            )
+        except (OpenRouterError, TimeoutError):
+            if attempt:
+                raise
+            continue
         try:
             application = application_from_reply(completion.content)
             return application, completion

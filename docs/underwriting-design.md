@@ -29,6 +29,8 @@ All four agents use models through Foundry, defaulting to GPT 6.1 Terra. Any sta
 | Fryer-heavy restaurant | Inspection shows an inoperative suppression system, triggering a policy exclusion. | Deny and cite the exclusion. |
 | Diner | Owner reports a repair after a failed inspection, but the inspection is older than the claimed repair. | Refer and request a post-repair service certificate. |
 
+The table records the original proposal. The implemented P1 policy checks for an open official order first. At the November 11 cutoff, the takeaway has an open F-318 order and is referred to an underwriter under that rule.
+
 Run the diner a second time with a dated certificate confirming the repair. Intake keeps the same owner statement, enrichment verifies the repair, scoring resolves the score range, and recommendation approves the application.
 
 To demonstrate failure handling, simulate an inspection lookup timeout on the bakery case. Retry the lookup, and escalate to human review if the retry fails. The trace should clearly separate this technical failure from the diner’s referral for missing evidence.
@@ -39,4 +41,4 @@ Test each agent individually and capture a full trace for all three applications
 
 ## Recommendation review
 
-The standalone recommendation agent receives an assessment and the original case for the same premises and cutoff. The optimizer writes a plain-text action and reason. The evaluator checks the decision against P1 and the case evidence. Its entire reply is either ACCEPT or a critique in prose. A critique returns to the optimizer with its original draft for one revision and a second review. Exhausted attempts return a human-review escalation. The trace retains each completed call, its text, usage, cost and duration.
+The standalone recommendation agent receives an assessment and the original case for the same premises and cutoff. The optimizer writes a plain-text action and reason. The evaluator checks the decision against P1 and the case evidence. Its entire reply is either ACCEPT or a critique in prose. A critique returns to the optimizer with its original draft for one revision and a second review. Exhausted attempts return a human-review escalation. Phoenix records each optimizer and evaluator attempt and its model call, including text, duration, and reported usage and cost.

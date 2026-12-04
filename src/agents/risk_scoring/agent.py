@@ -6,6 +6,7 @@ from pathlib import Path
 from src.agents.risk_scoring.records import Case, ReadRequest, RecordStore
 from src.agents.risk_scoring.rubric import Assessment, Findings, calculate
 from src.models.tool_chat import Message, ToolModel
+from src.observability import observed, tool_span
 from src.providers.openrouter import OpenRouterError
 
 PROMPT = Path(__file__).parent / "prompts" / "score.txt"
@@ -23,6 +24,7 @@ class ScoringError(RuntimeError):
     """The case needs review after the bounded scoring attempt."""
 
 
+@observed("risk_scoring", "AGENT", "case")
 def score_risk(case: Case, model: ToolModel) -> Assessment:
     store = RecordStore(case)
     request = case.model_dump(mode="json", exclude={"evidence"})
@@ -55,12 +57,15 @@ def score_risk(case: Case, model: ToolModel) -> Assessment:
                 continue
         for call in message.tool_calls:
             try:
-                if call.function.name != "get_records":
-                    raise ValueError("Unknown scoring tool.")
-                rows = store.get_records(
-                    ReadRequest.model_validate_json(call.function.arguments)
-                )
-                content = json.dumps([r.model_dump(mode="json") for r in rows])
+                with tool_span(call) as span:
+                    if call.function.name != "get_records":
+                        raise ValueError("Unknown scoring tool.")
+                    rows = store.get_records(
+                        ReadRequest.model_validate_json(call.function.arguments)
+                    )
+                    content = json.dumps([r.model_dump(mode="json") for r in rows])
+                    span.set_attribute("output.value", content)
+                    span.set_attribute("output.mime_type", "application/json")
             except ValueError as error:
                 content = json.dumps({"error": str(error)})
             messages.append(

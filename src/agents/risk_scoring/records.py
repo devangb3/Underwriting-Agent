@@ -15,6 +15,7 @@ class Record(BaseModel):
 
 
 class Batch(BaseModel):
+    fixture_version: str | None = None
     premises_id: str
     as_of: date
     provider: str

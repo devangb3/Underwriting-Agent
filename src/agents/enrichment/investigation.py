@@ -62,7 +62,7 @@ class Investigation:
             )
         return data
 
-    def finish(self, content: str, trace: list[dict[str, object]]) -> Report:
+    def finish(self, content: str) -> Report:
         summary = Summary.model_validate_json(content)
         if not self.site or not self.searched:
             raise ValueError(
@@ -95,5 +95,4 @@ class Investigation:
             evidence=self.evidence,
             summary=summary,
             missing_documents=sorted(self.missing),
-            trace=trace,
         )

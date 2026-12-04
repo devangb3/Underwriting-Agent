@@ -3,17 +3,29 @@
 from base64 import b64decode
 from binascii import Error
 from dataclasses import dataclass
+from datetime import date
 from pathlib import PurePath
 
 from pydantic import ValidationError
 
+from src.agents.intake.agent import parse_repair_date
 from src.agents.intake.errors import IntakeError
-from src.agents.intake.interview import Claim, Draft, Field, Question, validate_value
+from src.agents.intake.interview import (
+    REPAIR_LABELS,
+    Claim,
+    Draft,
+    Field,
+    Question,
+    unresolved_fields,
+    validate_value,
+)
+from src.models.domain import Application
 from src.models.language_model import ModelDocument
 from src.models.schemas import (
     AttachmentPayload,
     ClaimPayload,
     DraftPayload,
+    ForbidExtra,
     IntakeRequestPayload,
 )
 
@@ -135,3 +147,36 @@ def _matches_format(media_type: str, content: bytes) -> bool:
     if media_type == "image/webp":
         return content.startswith(b"RIFF") and content[8:12] == b"WEBP"
     return False
+
+
+class ReviewRequest(ForbidExtra):
+    draft: DraftPayload
+    as_of: date
+
+
+def parse_review(body: object) -> tuple[Application, date, str | None]:
+    try:
+        payload = ReviewRequest.model_validate(body)
+    except ValidationError as error:
+        raise IntakeError("Submit the completed draft and review date.") from error
+    draft = _draft_from_payload(payload.draft)
+    if unresolved_fields(draft) or not draft.restaurant.value:
+        raise IntakeError(
+            "Complete the outstanding intake questions before submitting."
+        )
+    repair = draft.repair.value
+    application = Application(
+        draft.restaurant.value,
+        None if repair in REPAIR_LABELS else parse_repair_date(repair),
+        draft.incidents,
+        {
+            key: claim.value
+            for key, claim in draft.property_details.items()
+            if claim.value
+        },
+    )
+    return (
+        application,
+        payload.as_of,
+        "reported" if application.reported_repair else repair,
+    )

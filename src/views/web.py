@@ -10,8 +10,11 @@ from typing import cast
 
 from src.agents.intake.errors import IntakeError, OutsideIntakeScope
 from src.agents.intake.interview import advance_intake
+from src.controllers.pipeline import run_review
+from src.observability import configure_tracing
 from src.providers.openrouter import OpenRouter, OpenRouterError
-from src.views.intake_request import MAX_REQUEST_BYTES, parse_request
+from src.providers.review_models import review_models
+from src.views.intake_request import MAX_REQUEST_BYTES, parse_request, parse_review
 
 ASSET_ROOT = Path(__file__).resolve().parents[2] / "view"
 ASSETS = {
@@ -33,7 +36,7 @@ class IntakeHandler(BaseHTTPRequestHandler):
         self._send(HTTPStatus.OK, media_type, (ASSET_ROOT / filename).read_bytes())
 
     def do_POST(self) -> None:
-        if self.path != "/api/intake":
+        if self.path not in {"/api/intake", "/api/review"}:
             self._json(HTTPStatus.NOT_FOUND, {"error": "Page not found."})
             return
         port = cast(ThreadingHTTPServer, self.server).server_port
@@ -64,14 +67,19 @@ class IntakeHandler(BaseHTTPRequestHandler):
             return
         try:
             body: object = json.loads(self.rfile.read(size))
-            request = parse_request(body)
-        except IntakeError as error:
-            self._json(HTTPStatus.BAD_REQUEST, {"error": str(error)})
-            return
         except (UnicodeError, ValueError, RecursionError):
             self._json(
                 HTTPStatus.BAD_REQUEST, {"error": "The intake request is invalid."}
             )
+            return
+
+        if self.path == "/api/review":
+            self._review(body)
+            return
+        try:
+            request = parse_request(body)
+        except IntakeError as error:
+            self._json(HTTPStatus.BAD_REQUEST, {"error": str(error)})
             return
 
         try:
@@ -105,6 +113,20 @@ class IntakeHandler(BaseHTTPRequestHandler):
             },
         )
 
+    def _review(self, body: object) -> None:
+        try:
+            application, cutoff, repair_status = parse_review(body)
+        except IntakeError as error:
+            self._json(HTTPStatus.BAD_REQUEST, {"error": str(error)})
+            return
+        try:
+            models = review_models()
+        except OpenRouterError as error:
+            self._json(HTTPStatus.BAD_GATEWAY, {"error": str(error)})
+            return
+        review = run_review(application, cutoff, models, repair_status=repair_status)
+        self._json(HTTPStatus.OK, review.model_dump(mode="json"))
+
     def _json(self, status: HTTPStatus, data: dict[str, object]) -> None:
         self._send(status, "application/json", json.dumps(data).encode("utf-8"))
 
@@ -125,6 +147,7 @@ class IntakeHandler(BaseHTTPRequestHandler):
 
 
 def main() -> None:
+    configure_tracing()
     parser = ArgumentParser(description="Run the local intake workspace.")
     parser.add_argument("--host", default="127.0.0.1")
     parser.add_argument("--port", type=int, default=48763)

@@ -34,5 +34,4 @@ class Report(ForbidExtra):
     as_of: date
     evidence: list[Evidence]
     summary: Summary
-    trace: list[dict[str, object]]
     missing_documents: list[str]

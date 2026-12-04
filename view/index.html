@@ -92,6 +92,12 @@
         </section>
         <div class="ledger-footer">
           <p>Review these applicant claims before sharing the draft.</p>
+          <div id="review-controls" hidden>
+            <label for="review-date">Review as of</label>
+            <input id="review-date" type="date" required>
+            <button type="button" class="primary-button" id="review">Submit for review</button>
+          </div>
+          <p id="review-result" role="status" hidden></p>
           <button type="button" class="download-button" id="download" hidden>Download draft</button>
         </div>
       </aside>

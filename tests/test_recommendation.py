@@ -77,9 +77,9 @@ def test_revision_uses_specific_feedback_and_gets_independent_review(bakery):
 
     result = recommendation_agent(*bakery, optimizer, evaluator)
 
-    assert (result.memo, [call.role for call in result.calls]) == (
+    assert (result.memo, evaluator.complete_text.call_count) == (
         APPROVE,
-        ["optimize", "evaluate", "optimize", "evaluate"],
+        2,
     )
 
 

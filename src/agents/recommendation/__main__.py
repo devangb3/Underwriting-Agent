@@ -9,9 +9,11 @@ from pathlib import Path
 from src.agents.recommendation.agent import recommendation_agent
 from src.agents.risk_scoring.records import Case
 from src.agents.risk_scoring.rubric import Assessment
+from src.observability import configure_tracing
 from src.providers.openrouter import OpenRouter
 
 if __name__ == "__main__":
+    configure_tracing()
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("packet", type=Path)
     parser.add_argument("assessment", type=Path)
