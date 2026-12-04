@@ -7,6 +7,7 @@ from src.models.domain import Application
 from src.models.language_model import Completion, StructuredModel
 from src.models.schemas import ApplicationClaims, load_llm_json
 from src.observability import observed
+from src.providers.openrouter import OpenRouterError
 
 INTAKE_INSTRUCTIONS = load_prompt("application_system.txt")
 
@@ -19,11 +20,16 @@ def extract_application(
         raise IntakeError("Application text is required.")
     request = narrative
     for attempt in range(2):
-        completion = model.complete(
-            instructions=INTAKE_INSTRUCTIONS,
-            text=request,
-            response_model=ApplicationClaims,
-        )
+        try:
+            completion = model.complete(
+                instructions=INTAKE_INSTRUCTIONS,
+                text=request,
+                response_model=ApplicationClaims,
+            )
+        except (OpenRouterError, TimeoutError):
+            if attempt:
+                raise
+            continue
         try:
             application = application_from_reply(completion.content)
             return application, completion

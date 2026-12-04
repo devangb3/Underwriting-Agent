@@ -1,15 +1,9 @@
 import json
-from collections.abc import Iterator
 from datetime import date
-from socket import socket
-from threading import Thread
-from time import monotonic, sleep
 from unittest.mock import Mock
 
 import pytest
-import uvicorn
 
-from mock_apis.server import create_server
 from src.agents.enrichment.investigation import Investigation
 from src.agents.enrichment.models import Evidence, Premises
 from src.agents.enrichment.research import research
@@ -31,29 +25,6 @@ EARLY = date(2026, 11, 11)
 DINER = Application(
     "Maple Diner", date(2026, 11, 10), property_details={PropertyField.PREMISES: "D17"}
 )
-
-
-@pytest.fixture(scope="module")
-def services() -> Iterator[EvidenceClient]:
-    with socket() as listener, pytest.MonkeyPatch.context() as env:
-        listener.bind(("127.0.0.1", 0))
-        port = listener.getsockname()[1]
-        app = create_server(port).streamable_http_app()
-        server = uvicorn.Server(uvicorn.Config(app, log_level="warning"))
-        thread = Thread(target=server.run, kwargs={"sockets": [listener]}, daemon=True)
-        thread.start()
-        try:
-            deadline = monotonic() + 5
-            while not server.started:
-                if not thread.is_alive() or monotonic() > deadline:
-                    raise RuntimeError("Test MCP server did not start")
-                sleep(0.01)
-            env.setenv("EVIDENCE_MCP_URL", f"http://127.0.0.1:{port}/mcp")
-            with evidence_client() as client:
-                yield client
-        finally:
-            server.should_exit = True
-            thread.join(timeout=5)
 
 
 def tool_call(identifier: str, tool: str, **arguments: object) -> ToolCall:

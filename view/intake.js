@@ -38,6 +38,8 @@ function refreshControls() {
   example.disabled = busy || Boolean(draft);
   attach.disabled = busy;
   remove.disabled = busy;
+  find("review").disabled = busy;
+  find("review-date").disabled = busy;
 }
 
 function displayFile(file) {
@@ -175,6 +177,8 @@ function renderDraft() {
   find("draft-progress").max = total;
   find("draft-progress").value = answered;
   download.hidden = !draft || Boolean(question);
+  find("review-controls").hidden = download.hidden;
+  showStatus("review-result");
 }
 
 function noteDocument(filename) {
@@ -209,7 +213,7 @@ form.addEventListener("submit", async (event) => {
     } else {
       draft = result.draft;
       question = result.question;
-      addTurn("agent", result.question?.text ?? "Your draft is ready. Review the details before downloading it.");
+      addTurn("agent", result.question?.text ?? "Your draft is ready. Review the details and choose a review date to submit it.");
       if (file) noteDocument(file.name);
       renderDraft();
       message.placeholder = question ? "Type your reply…" : "Add or correct a detail…";
@@ -253,6 +257,37 @@ reset.addEventListener("click", () => {
   displayFile(null);
   renderDraft();
   message.focus();
+});
+const reviewDate = find("review-date");
+const today = new Date();
+today.setMinutes(today.getMinutes() - today.getTimezoneOffset());
+reviewDate.value = today.toISOString().slice(0, 10);
+reviewDate.addEventListener("change", () => showStatus("review-result"));
+find("review").addEventListener("click", async () => {
+  if (busy || !draft || question || !reviewDate.reportValidity()) return;
+  busy = true;
+  refreshControls();
+  showStatus("error");
+  showStatus("review-result", "Reviewing evidence and preparing a recommendation…");
+  try {
+    const response = await fetch("/api/review", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ draft, as_of: reviewDate.value }),
+    });
+    const result = await response.json();
+    if (!response.ok) throw new Error(result.error ?? "Review is unavailable.");
+    const outcome = result.failed_stage
+      ? `Human review required at ${result.failed_stage}. ${result.escalation}`
+      : result.memo;
+    showStatus("review-result", `Case ${result.case_id} · ${result.as_of}\n${outcome}`);
+  } catch (error) {
+    showStatus("review-result");
+    showStatus("error", error.message);
+  } finally {
+    busy = false;
+    refreshControls();
+  }
 });
 download.addEventListener("click", () => {
   if (!draft || download.hidden) return;

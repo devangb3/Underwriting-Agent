@@ -4,11 +4,11 @@ The proposed production design passes explicit, typed messages between four stag
 
 ## Current workflows
 
-The intake workspace collects applicant claims and offers a JSON download. Enrichment runs independently with a caller-supplied application and review date. The handoff between these workflows is still an open design decision.
+The running pipeline uses explicit, in-process message passing. A CLI submission starts with narrative intake. A completed web interview enters enrichment with the applicant's reviewed claims and repair status. Both paths use the same controller and explicit review cutoff. A failed stage returns a case ID, stage, and reason for human review. A policy referral is an accepted recommendation memo.
 
 The research agent selects its next lookup after reading the preceding results. The app hosts an MCP client for each investigation. It initializes a Streamable HTTP session, discovers the evidence tools, and invokes them on the local MCP server. The server reads dated JSON fixtures for the directory, inspections, contractor records and carrier loss runs. The host closes the session after collecting evidence. The application can identify a premises by its site ID or address, and the insured name must match the directory. Each completed report retains the source version and records visible at its cutoff.
 
-The standalone scorer takes a saved `Case` containing the premises ID, review date, summary, missing documents, and evidence batches. The model receives the summary and a record index, then opens selected records with `get_records`. Python checks that cited IDs were opened and calculates R1 points for each scenario. The returned `Assessment` preserves the factor findings and all distinct possible totals. Passing a live enrichment report into scoring and recording that step’s duration and token usage are pending.
+The standalone scorer takes a saved `Case` containing the premises ID, review date, summary, missing documents, and evidence batches. The model receives the summary and a record index, then opens selected records with `get_records`. Python checks that cited IDs were opened and calculates R1 points for each scenario. The returned `Assessment` preserves the factor findings and all distinct possible totals. The controller validates the live enrichment report as a scoring case and passes that same case and its assessment to recommendation. Phoenix nests agent, model and tool spans under the review span for CLI submissions. Web intake turns run before submission and have their own traces.
 
 ## Planned pipeline handoffs
 

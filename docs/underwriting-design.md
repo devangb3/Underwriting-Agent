@@ -29,6 +29,8 @@ All four agents use models through Foundry, defaulting to GPT 6.1 Terra. Any sta
 | Fryer-heavy restaurant | Inspection shows an inoperative suppression system, triggering a policy exclusion. | Deny and cite the exclusion. |
 | Diner | Owner reports a repair after a failed inspection, but the inspection is older than the claimed repair. | Refer and request a post-repair service certificate. |
 
+The table records the original proposal. The implemented P1 policy checks for an open official order first. At the November 11 cutoff, the takeaway has an open F-318 order and is referred to an underwriter under that rule.
+
 Run the diner a second time with a dated certificate confirming the repair. Intake keeps the same owner statement, enrichment verifies the repair, scoring resolves the score range, and recommendation approves the application.
 
 To demonstrate failure handling, simulate an inspection lookup timeout on the bakery case. Retry the lookup, and escalate to human review if the retry fails. The trace should clearly separate this technical failure from the diner’s referral for missing evidence.

@@ -1,6 +1,6 @@
 # Underwriting Insurance Agent
 
-Intake captures a restaurant owner’s claims. Enrichment checks them against dated inspection, contractor, and carrier records. The standalone risk agent scores a saved evidence packet using the R1 kitchen fire rubric.
+Intake captures a restaurant owner’s claims. Enrichment checks them against dated inspection, contractor, and carrier records. The pipeline scores the retrieved evidence using rubric R1 and submits the assessment and source records for a P1 recommendation.
 
 Use Python 3.12 and uv. Set `OPENROUTER_API_KEY` in `.env` for the web workspace and live agent commands.
 
@@ -23,6 +23,19 @@ docker compose run --rm -v "$PWD/D17-assessment.json:/tmp/assessment.json:ro" in
 ```
 
 Use `docker compose logs` to inspect the services and `docker compose down` to stop them.
+
+## Run the end-to-end pipeline
+
+In the web workspace, complete the interview, select the evidence cutoff under **Review as of**, and choose **Submit for review**. The result includes a case ID and the accepted recommendation or a reason for human review.
+
+For text applications, start the local evidence service with `uv run --locked python -m mock_apis`. In another terminal, pass one or more UTF-8 narratives to the batch command. The historical cutoff below exercises the sample applications against the records available that day.
+
+```sh
+uv run --locked --env-file .env python -m src.views.review --as-of 2026-11-11 \
+  examples/uploads/B12-oven-bakery.txt examples/uploads/F24-takeaway.txt examples/uploads/D17-diner.txt
+```
+
+The command emits one JSON object per file with its case ID, assessment and recommendation. A failed stage records an escalation reason, and the batch continues. The exit status is 1 if a file failed or a stage escalated. A completed policy referral is a successful review. Search Phoenix for the review span's `case.id` to inspect the handoffs.
 
 ## Inspect agent traces
 

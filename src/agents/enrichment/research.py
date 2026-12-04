@@ -25,7 +25,7 @@ def _turn(
     for attempt in range(2):
         try:
             return model.tool_turn(messages, tools, Summary.model_json_schema())
-        except OpenRouterError:
+        except (OpenRouterError, TimeoutError):
             if attempt:
                 raise
     raise AssertionError("Retry loop ended without a response")
