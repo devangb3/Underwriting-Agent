@@ -11,6 +11,7 @@ from src.agents.risk_scoring.rubric import (
     Findings,
     Rubric,
     calculate,
+    validate_factor_sources,
 )
 from src.models.language_model import ModelError
 from src.models.tool_chat import Message, ToolModel
@@ -63,6 +64,7 @@ def score_risk(
         if not message.tool_calls:
             try:
                 findings = Findings.model_validate_json(message.content or "")
+                validate_factor_sources(findings, store)
                 return calculate(
                     case.premises_id,
                     case.as_of,

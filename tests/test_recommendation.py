@@ -359,3 +359,45 @@ def test_recommendation_custom_policy_sends_version_in_payload(bakery):
     _, optimizer, _ = _recommendation_with_custom_policy(bakery)
 
     assert json.loads(optimizer.texts[0])["policy"] == "P2"
+
+
+def test_recommendation_rejects_a_memo_without_a_verdict(bakery):
+    optimizer = _TextModel(lambda _: _completion("optimizer", "Incomplete memo"))
+
+    result = recommendation_agent(*bakery, optimizer, _TextModel(_unexpected_review))
+
+    assert result.memo is None
+
+
+def test_recommendation_exposes_accepted_policy_referral(bakery):
+    from src.models.review import Verdict
+
+    optimizer = _TextModel(
+        lambda _: _completion("optimizer", "REFER: Request the prior carrier records.")
+    )
+
+    result = recommendation_agent(*bakery, optimizer, _TextModel(lambda _: ACCEPT))
+
+    assert result.verdict is Verdict.REFER
+
+
+def test_recommendation_rejects_inconsistent_saved_totals(bakery):
+    from src.agents.risk_scoring.rubric import AssessmentError
+
+    case, assessment = bakery
+    inconsistent = assessment.model_copy(update={"possible_totals": [99]})
+    unused = _TextModel(_unexpected_review)
+
+    with pytest.raises(AssessmentError, match="rubric calculation"):
+        recommendation_agent(case, inconsistent, unused, unused)
+
+
+def test_recommendation_rejects_an_inspection_as_only_carrier_evidence(bakery):
+    from src.agents.risk_scoring.rubric import AssessmentError
+
+    case, assessment = bakery
+    assessment.findings.losses.evidence_ids = ["BI1"]
+    unused = _TextModel(_unexpected_review)
+
+    with pytest.raises(AssessmentError, match="losses needs evidence"):
+        recommendation_agent(case, assessment, unused, unused)

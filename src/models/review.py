@@ -2,6 +2,7 @@
 
 from dataclasses import dataclass
 from datetime import date
+from enum import StrEnum
 from typing import Literal
 
 from pydantic import BaseModel
@@ -23,6 +24,12 @@ class ReviewModels:
 type Stage = Literal["intake", "enrichment", "risk_scoring", "recommendation"]
 
 
+class Verdict(StrEnum):
+    APPROVE = "APPROVE"
+    DENY = "DENY"
+    REFER = "REFER"
+
+
 class Review(BaseModel):
     case_id: str
     as_of: date
@@ -30,5 +37,6 @@ class Review(BaseModel):
     assessment: Assessment | None = None
     policy: str | None = None
     memo: str | None = None
+    verdict: Verdict | None = None
     escalation: str | None = None
     failed_stage: Stage | None = None

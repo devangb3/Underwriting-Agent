@@ -13,7 +13,12 @@ from src.agents.recommendation.agent import recommendation_agent
 from src.agents.recommendation.policy import Policy
 from src.agents.risk_scoring.agent import ScoringError, score_risk
 from src.agents.risk_scoring.records import Case, RecordError
-from src.agents.risk_scoring.rubric import DEFAULT_RUBRIC, Rubric
+from src.agents.risk_scoring.rubric import (
+    DEFAULT_RUBRIC,
+    AssessmentError,
+    Rubric,
+    RubricError,
+)
 from src.models.domain import Application
 from src.models.evidence_gateway import EvidenceError, EvidenceGateway
 from src.models.language_model import ModelError
@@ -60,7 +65,12 @@ def run_review(
             assessment = score_risk(case, models.scoring, rubric=rubric)
             stage = "recommendation"
             decision = recommendation_agent(
-                case, assessment, models.optimizer, models.evaluator, policy=policy
+                case,
+                assessment,
+                models.optimizer,
+                models.evaluator,
+                policy=policy,
+                rubric=rubric,
             )
             review = Review(
                 case_id=case_id,
@@ -69,6 +79,7 @@ def run_review(
                 assessment=assessment,
                 policy=decision.policy,
                 memo=decision.memo,
+                verdict=decision.verdict,
                 escalation="Recommendation needs an underwriter."
                 if decision.escalation is not None
                 else None,
@@ -81,6 +92,8 @@ def run_review(
             ValidationError,
             RecordError,
             ScoringError,
+            AssessmentError,
+            RubricError,
             ModelError,
             TimeoutError,
         ) as error:

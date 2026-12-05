@@ -52,6 +52,12 @@ def _pipeline_with_opened_evidence(site, name, inspection, exposure, control):
             }
         )
     )
+    exhaust, carrier = {
+        "B12": ("BH1", "BL1"),
+        "F24": ("FS1", "FL1"),
+        "D17": ("H14", "L08"),
+    }[site]
+    insured = f"INS-{site}"
     enrichment.tool_turn.side_effect = [
         _turn(_call("list_premises")),
         _turn(
@@ -63,11 +69,28 @@ def _pipeline_with_opened_evidence(site, name, inspection, exposure, control):
             )
         ),
         _turn(
+            _call(
+                "service_records",
+                premises_id=site,
+                as_of=CUTOFF.isoformat(),
+                document_ids=[exhaust],
+            ),
+            _call(
+                "loss_runs",
+                premises_id=site,
+                insured_id=insured,
+                as_of=CUTOFF.isoformat(),
+                covered_from="2023-11-01",
+                covered_through="2026-10-31",
+                document_ids=[carrier],
+            ),
+        ),
+        _turn(
             content=json.dumps(
                 {
-                    "findings": "Reviewed the inspection.",
-                    "evidence_ids": [inspection],
-                    "open_questions": ["Contractor and carrier records outstanding."],
+                    "findings": "Reviewed available records.",
+                    "evidence_ids": [inspection, exhaust, carrier],
+                    "open_questions": [],
                 }
             )
         ),
@@ -77,9 +100,14 @@ def _pipeline_with_opened_evidence(site, name, inspection, exposure, control):
         "evidence_ids": [inspection],
         "missing_evidence": None,
     }
-    findings = dict.fromkeys(("cooking", "suppression", "exhaust", "losses"), finding)
+    findings = {
+        "cooking": finding,
+        "suppression": finding,
+        "exhaust": {**finding, "evidence_ids": [exhaust]},
+        "losses": {**finding, "evidence_ids": [carrier]},
+    }
     scoring.tool_turn.side_effect = [
-        _turn(_call("get_records", ids=[inspection])),
+        _turn(_call("get_records", ids=[inspection, exhaust, carrier])),
         _turn(
             content=json.dumps(
                 {
@@ -97,7 +125,7 @@ def _pipeline_with_opened_evidence(site, name, inspection, exposure, control):
         ),
     ]
     optimizer.complete_text.return_value = _completion(
-        "Refer for the outstanding records."
+        "REFER: Request the remaining carrier history."
     )
     evaluator.complete_text.return_value = _completion("ACCEPT")
 
@@ -131,7 +159,7 @@ def test_pipeline_with_opened_evidence_returns_memo(
         site, name, inspection, exposure, control
     )
 
-    assert review.memo == "Refer for the outstanding records."
+    assert review.memo == "REFER: Request the remaining carrier history."
 
 
 @pytest.mark.integration

@@ -504,19 +504,13 @@ function parseVerdict(review) {
   }
   const memo = (review.memo ?? "").trim();
   const firstLine = (memo.split(/\r?\n/, 1)[0] ?? "").replace(/^[#\s]+/, "").replaceAll("**", "").trim();
-  const match = firstLine.match(/^(APPROVE|DENY|REFER)\b[:\s—–-]*(.*)$/i);
-  if (match) {
-    const code = match[1].toUpperCase();
-    const rest = match[2].trim();
-    const map = {
-      APPROVE: { kind: "approve", label: "Approve", title: "Recommended for coverage" },
-      DENY: { kind: "deny", label: "Decline", title: "Recommended to decline" },
-      REFER: { kind: "refer", label: "Refer", title: "Referred before a final decision" },
-    };
-    return {
-      ...map[code],
-      headline: rest ? rest.charAt(0).toUpperCase() + rest.slice(1) : firstLine,
-    };
+  const verdicts = {
+    APPROVE: { kind: "approve", label: "Approve", title: "Recommended for coverage" },
+    DENY: { kind: "deny", label: "Decline", title: "Recommended to decline" },
+    REFER: { kind: "refer", label: "Refer", title: "Referred before a final decision" },
+  };
+  if (Object.hasOwn(verdicts, review.verdict)) {
+    return { ...verdicts[review.verdict], headline: firstLine };
   }
   return {
     kind: "refer",
