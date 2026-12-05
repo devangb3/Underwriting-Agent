@@ -2,6 +2,12 @@
 
 Intake captures a restaurant owner’s claims. Enrichment checks them against dated inspection, contractor, and carrier records. The pipeline scores the retrieved evidence using rubric R1 and submits the assessment and source records for a P1 recommendation.
 
+## Architecture
+
+![Underwriting agent architecture](docs/architecture.svg)
+
+The pipeline controller passes each application through four agents. Intake collects the applicant's claims. Enrichment checks them against records from the mock servers over MCP. Risk scoring uses a tool to open the records it needs before scoring, and recommendation drafts and reviews the decision. If any stage fails, the case stops for human review. See the [architecture notes](docs/architecture.md) for details.
+
 Use Python 3.12 and uv. Set `OPENROUTER_API_KEY` in `.env` for the web workspace and live agent commands.
 
 ## Run with Docker Compose

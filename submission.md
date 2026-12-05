@@ -469,3 +469,23 @@ The screenshot above shows a completed end-to-end B12 review returning an approv
 GitHub Actions CI run #37 passed on `main` at commit `50a8ce7` after PR #8 merged. The `checks` job finished in 12 seconds and passed every step: locked dependency sync (`uv sync --locked`), Ruff formatting and linting, static type checking (`ty`), and the full `pytest` suite. [GitHub Actions checks](https://github.com/devangb3/Underwriting-Agent/actions/runs/47412004583/job/145317702039)
 
 ![Passing steps in the checks job for GitHub Actions run #37.](misc/screenshots/08-github-actions-ci.png)
+
+## 9. What we added beyond the assignment
+
+**Interactive intake.** The lab could be completed with three text applications. We also built a browser interview that accepts text, PDFs, and images, asks about missing details, and lets the applicant correct conflicting statements before submitting or downloading the claims. This lets an applicant distinguish “the contractor repaired the fryer” from “the fryer passed its retest.” Enrichment can then look for proof of the specific claim.
+
+**Dated evidence retrieval.** We put mock inspections, service records, and carrier loss runs behind an MCP server. The agent can search a premises’ records and follow a reference to another document, subject to the review date. For Maple Diner, the November 10 job card was available on November 11, but the field certificate became available on November 12. The cutoff lets us reproduce what an underwriter could have known on either day.
+
+**Scoring with incomplete evidence.** The model classifies factors and cites records it opened. Python validates those citations and calculates the R1 totals. Maple Diner’s November 11 packet supported two possible scores, 4 and 14. Carrying both into recommendation shows the underwriter exactly which unresolved fact could change the decision.
+
+**Independent memo review and a fourth run.** A separate evaluator checks the draft against policy P1 and the evidence. A standalone test omits carrier record BL0 from a bakery approval and verifies that the revised memo includes it. We also ran Maple Diner at a November 4 cutoff with a witnessed failed retest (DI5). The original three runs produced one approval and two referrals. The additional run showed what evidence justified a denial while the appliances were still in use.
+
+**Repeatable runs and diagnostic detail.** Docker Compose starts the intake app and evidence service together. Saved case packets and standalone commands let us rerun one agent, while the batch command continues with the next application if a case fails. Configurable limits bound model turns, tool calls, retries, and review rounds. Nested Phoenix spans show which lookup or revision consumed time and tokens, including billed responses that failed validation.
+
+### What we would do differently without the assignment constraints
+
+**Make risk scoring a Python function.** The assignment required a separate LLM reasoning step in each of the four agents. Our scorer therefore reopens records and classifies risk factors, even though Python already assigns the R1 points. We would have enrichment interpret each record once and return the supported factor values, citations, and any unresolved alternatives. A pure Python scorer could then reproduce Maple Diner’s November 11 totals of 4 and 14 from the two possible suppression states. The same findings would always produce the same scores, and a rubric change could be tested without a model call.
+
+**Apply recommendation policy in code.** The rubric also required an LLM to reason about the final recommendation. Our P1 policy has an explicit rule order. For Copper Basket, an open official order requires referral even when an equipment failure also supports denial. We would encode that precedence in a decision table that returns the outcome, controlling rule, and evidence IDs. A template could produce the memo for routine cases. An underwriter would handle cases the policy leaves unresolved.
+
+**Retry according to the failure.** The lab asked us to demonstrate retry-then-escalate, which fits the simulated provider timeout. In an operational workflow, we would retry temporary service failures, send invalid input back for correction, and request the missing document when the evidence is incomplete. Rerunning Maple Diner’s November 11 lookup could never produce a certificate first available on November 12. A new review would make sense once that evidence arrived.
