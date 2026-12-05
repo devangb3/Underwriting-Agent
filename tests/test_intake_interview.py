@@ -339,7 +339,7 @@ def test_later_unanswered_fields_preserve_existing_claims() -> None:
     draft = Draft(Claim("Maple Diner"), Claim("2026-11-10"))
 
     model.followup = '{"field":"cooking_equipment","text":"What equipment is in use?"}'
-    result, question = advance_intake(draft, "Thanks.", model)
+    result, _ = advance_intake(draft, "Thanks.", model)
 
     assert result == draft
 

@@ -39,9 +39,7 @@ def _call(tool, **args):
     )
 
 
-def _pipeline_with_opened_evidence(
-    services, site, name, inspection, exposure, control, score
-):
+def _pipeline_with_opened_evidence(site, name, inspection, exposure, control):
     intake, enrichment, scoring, optimizer, evaluator = (Mock() for _ in range(5))
     models = ReviewModels(intake, enrichment, scoring, optimizer, evaluator)
     intake.complete.return_value = _completion(
@@ -110,60 +108,70 @@ def _pipeline_with_opened_evidence(
     return review, packet
 
 
-REVIEW_CASES = pytest.mark.parametrize(
-    ("site", "name", "inspection", "exposure", "control", "score"),
-    [
-        ("B12", "Juniper Oven Bakery", "BI1", "oven_reheat", "current", 0),
-        ("F24", "Copper Basket Takeaway", "FI1", "frying_wok_solid_fuel", "failed", 14),
-        ("D17", "Maple Diner", "I41", "frying_wok_solid_fuel", "failed", 14),
-    ],
-    ids=["bakery", "takeaway", "diner"],
+REVIEW_CASE_DATA = [
+    ("B12", "Juniper Oven Bakery", "BI1", "oven_reheat", "current", 0),
+    ("F24", "Copper Basket Takeaway", "FI1", "frying_wok_solid_fuel", "failed", 14),
+    ("D17", "Maple Diner", "I41", "frying_wok_solid_fuel", "failed", 14),
+]
+REVIEW_CASE_IDS = ["bakery", "takeaway", "diner"]
+REVIEW_SCENARIOS = pytest.mark.parametrize(
+    ("site", "name", "inspection", "exposure", "control"),
+    [case[:5] for case in REVIEW_CASE_DATA],
+    ids=REVIEW_CASE_IDS,
 )
 
 
 @pytest.mark.integration
-@REVIEW_CASES
+@pytest.mark.usefixtures("services")
+@REVIEW_SCENARIOS
 def test_pipeline_with_opened_evidence_returns_memo(
-    services, site, name, inspection, exposure, control, score
+    site, name, inspection, exposure, control
 ):
     review, _ = _pipeline_with_opened_evidence(
-        services, site, name, inspection, exposure, control, score
+        site, name, inspection, exposure, control
     )
 
     assert review.memo == "Refer for the outstanding records."
 
 
 @pytest.mark.integration
-@REVIEW_CASES
+@pytest.mark.usefixtures("services")
+@REVIEW_SCENARIOS
 def test_pipeline_with_opened_evidence_forwards_opened_record(
-    services, site, name, inspection, exposure, control, score
+    site, name, inspection, exposure, control
 ):
     _, packet = _pipeline_with_opened_evidence(
-        services, site, name, inspection, exposure, control, score
+        site, name, inspection, exposure, control
     )
 
     assert packet["case"]["evidence"][0]["records"][0]["id"] == inspection
 
 
 @pytest.mark.integration
-@REVIEW_CASES
+@pytest.mark.usefixtures("services")
+@pytest.mark.parametrize(
+    ("site", "name", "inspection", "exposure", "control", "score"),
+    REVIEW_CASE_DATA,
+    ids=REVIEW_CASE_IDS,
+)
 def test_pipeline_with_opened_evidence_forwards_possible_totals(
-    services, site, name, inspection, exposure, control, score
+    site, name, inspection, exposure, control, score
 ):
     _, packet = _pipeline_with_opened_evidence(
-        services, site, name, inspection, exposure, control, score
+        site, name, inspection, exposure, control
     )
 
     assert packet["assessment"]["possible_totals"] == [score]
 
 
 @pytest.mark.integration
-@REVIEW_CASES
+@pytest.mark.usefixtures("services")
+@REVIEW_SCENARIOS
 def test_pipeline_with_opened_evidence_forwards_fixture_version(
-    services, site, name, inspection, exposure, control, score
+    site, name, inspection, exposure, control
 ):
     _, packet = _pipeline_with_opened_evidence(
-        services, site, name, inspection, exposure, control, score
+        site, name, inspection, exposure, control
     )
 
     assert packet["case"]["evidence"][0]["fixture_version"] == "2"
@@ -209,7 +217,7 @@ def test_pipeline_on_intake_timeout_skips_downstream():
     assert downstream.mock_calls == []
 
 
-def _pipeline_with_unknown_premises(services):
+def _pipeline_with_unknown_premises():
     enrichment, downstream = Mock(), Mock()
     enrichment.tool_turn.return_value = _turn(_call("list_premises"))
     models = ReviewModels(downstream, enrichment, downstream, downstream, downstream)
@@ -223,22 +231,25 @@ def _pipeline_with_unknown_premises(services):
 
 
 @pytest.mark.integration
-def test_pipeline_with_unknown_premises_fails_at_enrichment(services):
-    review, _ = _pipeline_with_unknown_premises(services)
+@pytest.mark.usefixtures("services")
+def test_pipeline_with_unknown_premises_fails_at_enrichment():
+    review, _ = _pipeline_with_unknown_premises()
 
     assert review.failed_stage == "enrichment"
 
 
 @pytest.mark.integration
-def test_pipeline_with_unknown_premises_withholds_memo(services):
-    review, _ = _pipeline_with_unknown_premises(services)
+@pytest.mark.usefixtures("services")
+def test_pipeline_with_unknown_premises_withholds_memo():
+    review, _ = _pipeline_with_unknown_premises()
 
     assert review.memo is None
 
 
 @pytest.mark.integration
-def test_pipeline_with_unknown_premises_skips_downstream(services):
-    _, downstream = _pipeline_with_unknown_premises(services)
+@pytest.mark.usefixtures("services")
+def test_pipeline_with_unknown_premises_skips_downstream():
+    _, downstream = _pipeline_with_unknown_premises()
 
     assert downstream.mock_calls == []
 
@@ -292,7 +303,7 @@ def test_conflicted_interview_cannot_begin_review():
         parse_review({"draft": draft, "as_of": "2026-11-11"})
 
 
-def _web_review_with_completed_draft(services, monkeypatch):
+def _web_review_with_completed_draft(monkeypatch):
     from http.server import ThreadingHTTPServer
     from threading import Thread
     from urllib.request import Request, urlopen
@@ -322,22 +333,25 @@ def _web_review_with_completed_draft(services, monkeypatch):
 
 
 @pytest.mark.integration
-def test_web_review_with_completed_draft_reaches_enrichment(services, monkeypatch):
-    result, _ = _web_review_with_completed_draft(services, monkeypatch)
+@pytest.mark.usefixtures("services")
+def test_web_review_with_completed_draft_reaches_enrichment(monkeypatch):
+    result, _ = _web_review_with_completed_draft(monkeypatch)
 
     assert result["failed_stage"] == "enrichment"
 
 
 @pytest.mark.integration
-def test_web_review_with_completed_draft_preserves_cutoff(services, monkeypatch):
-    result, _ = _web_review_with_completed_draft(services, monkeypatch)
+@pytest.mark.usefixtures("services")
+def test_web_review_with_completed_draft_preserves_cutoff(monkeypatch):
+    result, _ = _web_review_with_completed_draft(monkeypatch)
 
     assert result["as_of"] == CUTOFF.isoformat()
 
 
 @pytest.mark.integration
-def test_web_review_with_completed_draft_skips_unused_models(services, monkeypatch):
-    _, unused = _web_review_with_completed_draft(services, monkeypatch)
+@pytest.mark.usefixtures("services")
+def test_web_review_with_completed_draft_skips_unused_models(monkeypatch):
+    _, unused = _web_review_with_completed_draft(monkeypatch)
 
     assert unused.mock_calls == []
 

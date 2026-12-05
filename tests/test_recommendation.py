@@ -1,11 +1,13 @@
 import json
+import runpy
+import sys
 from collections.abc import Callable
 from pathlib import Path
 from unittest.mock import Mock
 
 import pytest
 
-from src.agents.recommendation.agent import recommendation_agent
+from src.agents.recommendation.agent import Result, recommendation_agent
 from src.agents.risk_scoring.records import Case, RecordError, RecordStore
 from src.agents.risk_scoring.rubric import Finding, Findings, Scenario, calculate
 from src.models.language_model import Completion
@@ -207,12 +209,7 @@ def test_rubric_rejects_unsupported_cooking_assessment(bakery, ids, missing, mes
         )
 
 
-def _saved_case_recommendation_cli(bakery, monkeypatch, tmp_path, capsys):
-    import runpy
-    import sys
-
-    from src.agents.recommendation.agent import Result
-
+def _saved_case_recommendation_cli(bakery, monkeypatch, tmp_path):
     case, assessment = bakery
     packet = tmp_path / "packet.json"
     report = tmp_path / "assessment.json"
@@ -232,10 +229,10 @@ def _saved_case_recommendation_cli(bakery, monkeypatch, tmp_path, capsys):
 
 
 def test_saved_case_recommendation_cli_passes_saved_packet_and_report(
-    bakery, monkeypatch, tmp_path, capsys
+    bakery, monkeypatch, tmp_path
 ):
     decide, case, assessment = _saved_case_recommendation_cli(
-        bakery, monkeypatch, tmp_path, capsys
+        bakery, monkeypatch, tmp_path
     )
 
     assert decide.call_args.args[:2] == (case, assessment)
@@ -244,15 +241,12 @@ def test_saved_case_recommendation_cli_passes_saved_packet_and_report(
 def test_saved_case_recommendation_cli_prints_memo(
     bakery, monkeypatch, tmp_path, capsys
 ):
-    _, _, _ = _saved_case_recommendation_cli(bakery, monkeypatch, tmp_path, capsys)
+    _saved_case_recommendation_cli(bakery, monkeypatch, tmp_path)
 
     assert json.loads(capsys.readouterr().out)["memo"] == APPROVE
 
 
-def _saved_case_scoring_cli(bakery, monkeypatch, tmp_path, capsys):
-    import runpy
-    import sys
-
+def _saved_case_scoring_cli(bakery, monkeypatch, tmp_path):
     case, assessment = bakery
     packet = tmp_path / "packet.json"
     packet.write_text(case.model_dump_json())
@@ -267,10 +261,8 @@ def _saved_case_scoring_cli(bakery, monkeypatch, tmp_path, capsys):
     return score, case, assessment
 
 
-def test_saved_case_scoring_cli_passes_saved_packet(
-    bakery, monkeypatch, tmp_path, capsys
-):
-    score, case, _ = _saved_case_scoring_cli(bakery, monkeypatch, tmp_path, capsys)
+def test_saved_case_scoring_cli_passes_saved_packet(bakery, monkeypatch, tmp_path):
+    score, case, _ = _saved_case_scoring_cli(bakery, monkeypatch, tmp_path)
 
     assert score.call_args.args[0] == case
 
@@ -278,6 +270,6 @@ def test_saved_case_scoring_cli_passes_saved_packet(
 def test_saved_case_scoring_cli_prints_assessment(
     bakery, monkeypatch, tmp_path, capsys
 ):
-    _, _, assessment = _saved_case_scoring_cli(bakery, monkeypatch, tmp_path, capsys)
+    _, _, assessment = _saved_case_scoring_cli(bakery, monkeypatch, tmp_path)
 
     assert json.loads(capsys.readouterr().out) == assessment.model_dump(mode="json")

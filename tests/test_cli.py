@@ -1,3 +1,4 @@
+import http.server
 import json
 import runpy
 import sys
@@ -7,10 +8,15 @@ from unittest.mock import MagicMock, Mock
 
 import pytest
 
+from src import observability
+from src.agents.enrichment.models import Report
+from src.providers.review_models import review_models
+from src.retry import with_retries
+
 VIEWS = Path(__file__).resolve().parents[1] / "src" / "views"
 
 
-def _batch_cli_explains_missing_credentials(monkeypatch, capsys):
+def _batch_cli_explains_missing_credentials(monkeypatch):
     monkeypatch.delenv("OPENROUTER_API_KEY", raising=False)
     monkeypatch.setattr(sys, "argv", ["review", "--as-of", "2026-11-11", "case.txt"])
 
@@ -23,23 +29,19 @@ def _batch_cli_explains_missing_credentials(monkeypatch, capsys):
     return exit_status
 
 
-def test_batch_cli_explains_missing_credentials_exits_with_error(monkeypatch, capsys):
-    exit_status = _batch_cli_explains_missing_credentials(monkeypatch, capsys)
+def test_batch_cli_explains_missing_credentials_exits_with_error(monkeypatch):
+    exit_status = _batch_cli_explains_missing_credentials(monkeypatch)
 
     assert exit_status == 2
 
 
 def test_batch_cli_explains_missing_credentials_names_missing_key(monkeypatch, capsys):
-    _ = _batch_cli_explains_missing_credentials(monkeypatch, capsys)
+    _batch_cli_explains_missing_credentials(monkeypatch)
 
     assert "OPENROUTER_API_KEY" in capsys.readouterr().err
 
 
 def _web_cli_closes_server_after_interrupt(monkeypatch):
-    import http.server
-
-    from src import observability
-
     server = MagicMock()
     running = server.return_value.__enter__.return_value
     running.server_port = 7788
@@ -104,10 +106,7 @@ def test_package_entry_point_runs_research(monkeypatch):
     research_main.assert_called_once_with()
 
 
-def _research_cli_prints_report(monkeypatch, capsys):
-    from src import observability
-    from src.agents.enrichment.models import Report
-
+def _research_cli_prints_report(monkeypatch):
     report = Report.model_validate(
         dict(
             premises_id="D17",
@@ -144,19 +143,19 @@ def _research_cli_prints_report(monkeypatch, capsys):
     return researcher, report
 
 
-def test_research_cli_prints_report_passes_restaurant(monkeypatch, capsys):
-    researcher, _ = _research_cli_prints_report(monkeypatch, capsys)
+def test_research_cli_prints_report_passes_restaurant(monkeypatch):
+    researcher, _ = _research_cli_prints_report(monkeypatch)
 
     assert researcher.call_args.args[0].restaurant == "Maple Diner"
 
 
 def test_research_cli_prints_report_prints_report(monkeypatch, capsys):
-    _, report = _research_cli_prints_report(monkeypatch, capsys)
+    _, report = _research_cli_prints_report(monkeypatch)
 
     assert json.loads(capsys.readouterr().out) == report.model_dump(mode="json")
 
 
-def _research_cli_exits_after_provider_failure(monkeypatch, capsys):
+def _research_cli_exits_after_provider_failure(monkeypatch):
     monkeypatch.delenv("OPENROUTER_API_KEY", raising=False)
     monkeypatch.setattr("src.observability.configure_tracing", Mock())
     monkeypatch.setattr(
@@ -172,10 +171,8 @@ def _research_cli_exits_after_provider_failure(monkeypatch, capsys):
     return stopped
 
 
-def test_research_cli_exits_after_provider_failure_exits_with_error(
-    monkeypatch, capsys
-):
-    stopped = _research_cli_exits_after_provider_failure(monkeypatch, capsys)
+def test_research_cli_exits_after_provider_failure_exits_with_error(monkeypatch):
+    stopped = _research_cli_exits_after_provider_failure(monkeypatch)
 
     assert stopped == 1
 
@@ -183,14 +180,12 @@ def test_research_cli_exits_after_provider_failure_exits_with_error(
 def test_research_cli_exits_after_provider_failure_describes_failure(
     monkeypatch, capsys
 ):
-    _ = _research_cli_exits_after_provider_failure(monkeypatch, capsys)
+    _research_cli_exits_after_provider_failure(monkeypatch)
 
     assert "Enrichment failed" in capsys.readouterr().err
 
 
 def _review_models_configure_independent_reviewers(monkeypatch):
-    from src.providers.review_models import review_models
-
     monkeypatch.setenv("OPENROUTER_API_KEY", "fixture")
     factory = Mock()
     monkeypatch.setattr("src.providers.review_models.OpenRouter", factory)
@@ -219,22 +214,17 @@ def test_review_models_configure_independent_reviewers_passes_model_configuratio
     ]
 
 
-REPAIR_CORRECTIONS = pytest.mark.parametrize(
-    ("flags", "attempts"),
-    [([], 2), (["--max-retries", "0"], 1), (["--max-retries", "3"], 4)],
-    ids=["default", "no-retries", "three-retries"],
+RETRY_LIMIT_CASES = [([], 2), (["--max-retries", "0"], 1), (["--max-retries", "3"], 4)]
+RETRY_LIMIT_IDS = ["default", "no-retries", "three-retries"]
+
+
+@pytest.mark.parametrize(
+    "flags", [flags for flags, _ in RETRY_LIMIT_CASES], ids=RETRY_LIMIT_IDS
 )
-
-
-@REPAIR_CORRECTIONS
-def test_research_cli_applies_retry_limit_raises_timeouterror(
-    monkeypatch, flags, attempts
-):
-    from src.retry import with_retries
-
+def test_research_cli_applies_retry_limit_raises_timeouterror(monkeypatch, flags):
     call = Mock(side_effect=TimeoutError("offline"))
 
-    def offline_research(*args):
+    def offline_research(*_args):
         return with_retries(call, (TimeoutError,))
 
     monkeypatch.setattr("src.agents.enrichment.research.research", offline_research)
@@ -248,13 +238,11 @@ def test_research_cli_applies_retry_limit_raises_timeouterror(
         runpy.run_path(str(VIEWS / "research.py"), run_name="__main__")
 
 
-@REPAIR_CORRECTIONS
+@pytest.mark.parametrize(("flags", "attempts"), RETRY_LIMIT_CASES, ids=RETRY_LIMIT_IDS)
 def test_research_cli_applies_retry_limit(monkeypatch, flags, attempts):
-    from src.retry import with_retries
-
     call = Mock(side_effect=TimeoutError("offline"))
 
-    def offline_research(*args):
+    def offline_research(*_args):
         return with_retries(call, (TimeoutError,))
 
     monkeypatch.setattr("src.agents.enrichment.research.research", offline_research)
@@ -270,7 +258,7 @@ def test_research_cli_applies_retry_limit(monkeypatch, flags, attempts):
     assert call.call_count == attempts
 
 
-def _review_cli_rejects_invalid_limits(monkeypatch, capsys, flag, value, message):
+def _review_cli_rejects_invalid_limits(monkeypatch, flag, value):
     monkeypatch.setattr(
         sys, "argv", ["review", "--as-of", "2026-11-11", "case.txt", flag, value]
     )
@@ -284,32 +272,37 @@ def _review_cli_rejects_invalid_limits(monkeypatch, capsys, flag, value, message
     return stopped
 
 
-INVALID_LIMITS = pytest.mark.parametrize(
-    ("flag", "value", "message"),
-    [
-        ("--max-retries", "-1", "at least 0"),
-        ("--max-scoring-turns", "0", "at least 1"),
-        ("--max-recommendation-rounds", "abc", "must be an integer"),
-    ],
-    ids=["negative-retries", "zero-scoring-turns", "noninteger-review-rounds"],
+INVALID_LIMIT_CASES = [
+    ("--max-retries", "-1", "at least 0"),
+    ("--max-scoring-turns", "0", "at least 1"),
+    ("--max-recommendation-rounds", "abc", "must be an integer"),
+]
+INVALID_LIMIT_IDS = [
+    "negative-retries",
+    "zero-scoring-turns",
+    "noninteger-review-rounds",
+]
+
+
+@pytest.mark.parametrize(
+    ("flag", "value"),
+    [(flag, value) for flag, value, _ in INVALID_LIMIT_CASES],
+    ids=INVALID_LIMIT_IDS,
 )
-
-
-@INVALID_LIMITS
 def test_review_cli_rejects_invalid_limits_exits_with_usage_error(
-    monkeypatch, capsys, flag, value, message
+    monkeypatch, flag, value
 ):
-    stopped = _review_cli_rejects_invalid_limits(
-        monkeypatch, capsys, flag, value, message
-    )
+    stopped = _review_cli_rejects_invalid_limits(monkeypatch, flag, value)
 
     assert stopped == 2
 
 
-@INVALID_LIMITS
+@pytest.mark.parametrize(
+    ("flag", "value", "message"), INVALID_LIMIT_CASES, ids=INVALID_LIMIT_IDS
+)
 def test_review_cli_rejects_invalid_limits_describes_invalid_limit(
     monkeypatch, capsys, flag, value, message
 ):
-    _ = _review_cli_rejects_invalid_limits(monkeypatch, capsys, flag, value, message)
+    _review_cli_rejects_invalid_limits(monkeypatch, flag, value)
 
     assert message in capsys.readouterr().err

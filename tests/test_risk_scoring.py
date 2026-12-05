@@ -139,7 +139,6 @@ def _score_risk_with_saved_packet(
     loss_ids,
     controls,
     loss_reason,
-    expected,
 ):
     case = _packet(site)
     model = _scoring_model(
@@ -158,7 +157,83 @@ def _score_risk_with_saved_packet(
     return assessment
 
 
-SCORING_CASES = pytest.mark.parametrize(
+SCORING_CASE_DATA = [
+    (
+        "B12",
+        "oven_reheat",
+        ["BI1", "BA2"],
+        ["BS1", "BT2"],
+        ["BH1"],
+        ["BL1", "BL0"],
+        ["current"],
+        "The current and predecessor carriers cover all three years with no occurrences.",
+        [0],
+    ),
+    (
+        "F24",
+        "frying_wok_solid_fuel",
+        ["FI1"],
+        ["FI1", "FO2", "FD2"],
+        ["FS1"],
+        ["FL1", "FA1"],
+        ["failed"],
+        "The adjuster attributed C-118 to dishwasher steam with no ignition.",
+        [14],
+    ),
+    (
+        "D17",
+        "frying_wok_solid_fuel",
+        ["I41", "DI4"],
+        ["I41", "W21"],
+        ["H14"],
+        ["L08", "DL7"],
+        ["current", "failed"],
+        "The current and pre-transfer runs cover all three years with no occurrences.",
+        [4, 14],
+    ),
+]
+SCORING_CASE_IDS = ["bakery", "takeaway", "diner"]
+
+
+@pytest.mark.parametrize(
+    (
+        "site",
+        "exposure",
+        "cooking",
+        "suppression",
+        "exhaust",
+        "loss_ids",
+        "controls",
+        "loss_reason",
+    ),
+    [case[:-1] for case in SCORING_CASE_DATA],
+    ids=SCORING_CASE_IDS,
+)
+def test_score_risk_with_saved_packet_cites_loss_evidence(
+    site,
+    exposure,
+    cooking,
+    suppression,
+    exhaust,
+    loss_ids,
+    controls,
+    loss_reason,
+):
+    assessment = _score_risk_with_saved_packet(
+        site,
+        exposure,
+        cooking,
+        suppression,
+        exhaust,
+        loss_ids,
+        controls,
+        loss_reason,
+    )
+
+    assert assessment.findings.losses.evidence_ids == loss_ids
+
+
+@pytest.mark.parametrize(
     (
         "site",
         "exposure",
@@ -170,73 +245,9 @@ SCORING_CASES = pytest.mark.parametrize(
         "loss_reason",
         "expected",
     ),
-    [
-        (
-            "B12",
-            "oven_reheat",
-            ["BI1", "BA2"],
-            ["BS1", "BT2"],
-            ["BH1"],
-            ["BL1", "BL0"],
-            ["current"],
-            "The current and predecessor carriers cover all three years with no occurrences.",
-            [0],
-        ),
-        (
-            "F24",
-            "frying_wok_solid_fuel",
-            ["FI1"],
-            ["FI1", "FO2", "FD2"],
-            ["FS1"],
-            ["FL1", "FA1"],
-            ["failed"],
-            "The adjuster attributed C-118 to dishwasher steam with no ignition.",
-            [14],
-        ),
-        (
-            "D17",
-            "frying_wok_solid_fuel",
-            ["I41", "DI4"],
-            ["I41", "W21"],
-            ["H14"],
-            ["L08", "DL7"],
-            ["current", "failed"],
-            "The current and pre-transfer runs cover all three years with no occurrences.",
-            [4, 14],
-        ),
-    ],
-    ids=["bakery", "takeaway", "diner"],
+    SCORING_CASE_DATA,
+    ids=SCORING_CASE_IDS,
 )
-
-
-@SCORING_CASES
-def test_score_risk_with_saved_packet_cites_loss_evidence(
-    site,
-    exposure,
-    cooking,
-    suppression,
-    exhaust,
-    loss_ids,
-    controls,
-    loss_reason,
-    expected,
-):
-    assessment = _score_risk_with_saved_packet(
-        site,
-        exposure,
-        cooking,
-        suppression,
-        exhaust,
-        loss_ids,
-        controls,
-        loss_reason,
-        expected,
-    )
-
-    assert assessment.findings.losses.evidence_ids == loss_ids
-
-
-@SCORING_CASES
 def test_score_risk_with_saved_packet_computes_possible_totals(
     site,
     exposure,
@@ -257,7 +268,6 @@ def test_score_risk_with_saved_packet_computes_possible_totals(
         loss_ids,
         controls,
         loss_reason,
-        expected,
     )
 
     assert assessment.possible_totals == expected

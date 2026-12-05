@@ -45,8 +45,6 @@ def test_load_llm_json_rejects_invalid_payload(content: str, message: str) -> No
 def test_extracted_claim_constraints(overrides, message):
     from pydantic import ValidationError
 
-    from src.models.schemas import IntakeTurnClaims
-
     claims = dict(
         action="collect",
         restaurant=None,
@@ -63,8 +61,6 @@ def test_extracted_claim_constraints(overrides, message):
 def test_question_schema_without_properties_is_preserved(monkeypatch):
     from src.models import schemas
 
-    monkeypatch.setattr(
-        schemas, "openrouter_json_schema", lambda model: {"type": "object"}
-    )
+    monkeypatch.setattr(schemas, "openrouter_json_schema", lambda _: {"type": "object"})
 
     assert schemas.intake_question_schema(["restaurant"]) == {"type": "object"}

@@ -188,7 +188,8 @@ def test_span_serializes_domain_values_without_attachment_bytes(spans):
     ]
 
 
-def test_unsupported_trace_value_reports_type(spans):
+@pytest.mark.usefixtures("spans")
+def test_unsupported_trace_value_reports_type():
     with (
         observability.tracer.start_as_current_span("case") as span,
         pytest.raises(TypeError, match="Unsupported span attribute: set"),

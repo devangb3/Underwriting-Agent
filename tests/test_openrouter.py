@@ -238,7 +238,7 @@ def test_client_sends_multimodal_input(
 )
 def test_invalid_provider_reply(monkeypatch, reply, message):
     monkeypatch.setattr(
-        "src.providers.openrouter.urlopen", lambda *args, **kwargs: BytesIO(reply)
+        "src.providers.openrouter.urlopen", lambda *_args, **_kwargs: BytesIO(reply)
     )
     model = OpenRouter("fixture")
 
@@ -259,7 +259,7 @@ def test_provider_connection_error(monkeypatch):
 
 def test_tool_turn_requires_response_object(monkeypatch):
     monkeypatch.setattr(
-        "src.providers.openrouter.urlopen", lambda *args, **kwargs: BytesIO(b"null")
+        "src.providers.openrouter.urlopen", lambda *_args, **_kwargs: BytesIO(b"null")
     )
 
     with pytest.raises(OpenRouterError, match="tool-calling response"):

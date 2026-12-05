@@ -91,14 +91,13 @@ class FixtureModel:
 
 
 @pytest.mark.integration
+@pytest.mark.usefixtures("services")
 @pytest.mark.parametrize(
     ("day", "expected"),
     [(EARLY, ["W21", "I41"]), (date(2026, 11, 12), ["W21", "I41", "S22"])],
     ids=["before-publication", "after-publication"],
 )
-def test_model_follows_a_returned_reference(
-    services: EvidenceClient, day: date, expected: list[str]
-) -> None:
+def test_model_follows_a_returned_reference(day: date, expected: list[str]) -> None:
     model = FixtureModel()
 
     report = research(DINER, day, model)
@@ -239,7 +238,8 @@ def test_loss_run_rejects_unknown_insured(services: EvidenceClient) -> None:
 
 
 @pytest.mark.integration
-def test_missing_attachment_is_reported(services: EvidenceClient) -> None:
+@pytest.mark.usefixtures("services")
+def test_missing_attachment_is_reported() -> None:
     report = research(DINER, EARLY, FixtureModel())
 
     assert report.missing_documents == ["service-records:S22"]
@@ -488,6 +488,7 @@ def _research_turn(*calls, content=None):
 
 
 @pytest.mark.integration
+@pytest.mark.usefixtures("services")
 @pytest.mark.parametrize(
     ("reply", "error"),
     [
@@ -500,7 +501,7 @@ def _research_turn(*calls, content=None):
     ],
     ids=["invalid-summary", "excessive-tool-calls", "unsupported-tool"],
 )
-def test_research_bounds_invalid_model_responses(services, reply, error):
+def test_research_bounds_invalid_model_responses(reply, error):
     model = Mock()
     model.tool_turn.return_value = reply
 
@@ -509,7 +510,8 @@ def test_research_bounds_invalid_model_responses(services, reply, error):
 
 
 @pytest.mark.integration
-def test_persistent_research_timeout_is_retried_once_raises_timeouterror(services):
+@pytest.mark.usefixtures("services")
+def test_persistent_research_timeout_is_retried_once_raises_timeouterror():
     model = Mock()
     model.tool_turn.side_effect = TimeoutError("offline")
 
@@ -518,7 +520,8 @@ def test_persistent_research_timeout_is_retried_once_raises_timeouterror(service
 
 
 @pytest.mark.integration
-def test_persistent_research_timeout_is_retried_once(services):
+@pytest.mark.usefixtures("services")
+def test_persistent_research_timeout_is_retried_once():
     model = Mock()
     model.tool_turn.side_effect = TimeoutError("offline")
 

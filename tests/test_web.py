@@ -42,59 +42,64 @@ def _request(port, method, path, body=b"", headers=None):
         connection.close()
 
 
-INVALID_HTTP_REQUESTS = pytest.mark.parametrize(
-    ("method", "path", "body", "headers", "status", "detail"),
-    [
-        ("GET", "/unknown", b"", {}, 404, "Page not found"),
-        ("POST", "/unknown", b"", {}, 404, "Page not found"),
-        (
-            "POST",
-            "/api/intake",
-            b"{}",
-            {"Origin": "http://elsewhere"},
-            403,
-            "local intake",
-        ),
-        ("POST", "/api/intake", b"{}", {"Host": "elsewhere"}, 403, "local intake"),
-        (
-            "POST",
-            "/api/intake",
-            b"{}",
-            {"Content-Type": "text/plain"},
-            415,
-            "JSON request",
-        ),
-        ("POST", "/api/intake", b"", {"Content-Length": "invalid"}, 413, "6 MB"),
-        ("POST", "/api/intake", b"{", {}, 400, "invalid"),
-        ("POST", "/api/intake", b"{}", {}, 400, "valid intake"),
-        ("POST", "/api/review", b"{}", {}, 400, "completed draft"),
-    ],
-    ids=[
-        "unknown-get",
-        "unknown-post",
-        "cross-origin",
-        "foreign-host",
-        "non-json",
-        "invalid-length",
-        "malformed-json",
-        "missing-intake",
-        "missing-review",
-    ],
+INVALID_HTTP_REQUEST_CASES = [
+    ("GET", "/unknown", b"", {}, 404, "Page not found"),
+    ("POST", "/unknown", b"", {}, 404, "Page not found"),
+    (
+        "POST",
+        "/api/intake",
+        b"{}",
+        {"Origin": "http://elsewhere"},
+        403,
+        "local intake",
+    ),
+    ("POST", "/api/intake", b"{}", {"Host": "elsewhere"}, 403, "local intake"),
+    (
+        "POST",
+        "/api/intake",
+        b"{}",
+        {"Content-Type": "text/plain"},
+        415,
+        "JSON request",
+    ),
+    ("POST", "/api/intake", b"", {"Content-Length": "invalid"}, 413, "6 MB"),
+    ("POST", "/api/intake", b"{", {}, 400, "invalid"),
+    ("POST", "/api/intake", b"{}", {}, 400, "valid intake"),
+    ("POST", "/api/review", b"{}", {}, 400, "completed draft"),
+]
+INVALID_HTTP_REQUEST_IDS = [
+    "unknown-get",
+    "unknown-post",
+    "cross-origin",
+    "foreign-host",
+    "non-json",
+    "invalid-length",
+    "malformed-json",
+    "missing-intake",
+    "missing-review",
+]
+
+
+@pytest.mark.parametrize(
+    ("method", "path", "body", "headers", "status"),
+    [(*case[:4], case[4]) for case in INVALID_HTTP_REQUEST_CASES],
+    ids=INVALID_HTTP_REQUEST_IDS,
 )
-
-
-@INVALID_HTTP_REQUESTS
 def test_workspace_reports_request_errors_returns_status(
-    workspace, method, path, body, headers, status, detail
+    workspace, method, path, body, headers, status
 ):
     actual, _ = _request(workspace, method, path, body, headers)
 
     assert actual == status
 
 
-@INVALID_HTTP_REQUESTS
+@pytest.mark.parametrize(
+    ("method", "path", "body", "headers", "detail"),
+    [(*case[:4], case[5]) for case in INVALID_HTTP_REQUEST_CASES],
+    ids=INVALID_HTTP_REQUEST_IDS,
+)
 def test_workspace_reports_request_errors_describes_error(
-    workspace, method, path, body, headers, status, detail
+    workspace, method, path, body, headers, detail
 ):
     _, response = _request(workspace, method, path, body, headers)
 
@@ -161,9 +166,7 @@ def test_workspace_returns_updated_draft_passes_user_input(workspace, monkeypatc
     assert advance.call_args.args[1] == "Maple Diner"
 
 
-def _workspace_translates_intake_failures(
-    workspace, monkeypatch, failure, status, key, message
-):
+def _workspace_translates_intake_failures(workspace, monkeypatch, failure):
     monkeypatch.setenv("OPENROUTER_API_KEY", "fixture")
     monkeypatch.setattr(web, "advance_intake", Mock(side_effect=failure))
     body = json.dumps(dict(message="Maple Diner", draft=None, attachment=None))
@@ -173,40 +176,41 @@ def _workspace_translates_intake_failures(
     return actual, response
 
 
-INTAKE_FAILURES = pytest.mark.parametrize(
-    ("failure", "status", "key", "message"),
-    [
-        (OutsideIntakeScope("outside scope"), 200, "scope_notice", "outside scope"),
-        (OpenRouterError("offline"), 502, "error", "offline"),
-        (
-            IntakeError("invalid"),
-            502,
-            "error",
-            "Intake could not read the claims. Try again or type the details.",
-        ),
-    ],
-    ids=["scope-refusal", "provider-failure", "intake-failure"],
+INTAKE_FAILURE_CASES = [
+    (OutsideIntakeScope("outside scope"), 200, "scope_notice", "outside scope"),
+    (OpenRouterError("offline"), 502, "error", "offline"),
+    (
+        IntakeError("invalid"),
+        502,
+        "error",
+        "Intake could not read the claims. Try again or type the details.",
+    ),
+]
+INTAKE_FAILURE_IDS = ["scope-refusal", "provider-failure", "intake-failure"]
+
+
+@pytest.mark.parametrize(
+    ("failure", "status"),
+    [(failure, status) for failure, status, _, _ in INTAKE_FAILURE_CASES],
+    ids=INTAKE_FAILURE_IDS,
 )
-
-
-@INTAKE_FAILURES
 def test_workspace_translates_intake_failures_returns_status(
-    workspace, monkeypatch, failure, status, key, message
+    workspace, monkeypatch, failure, status
 ):
-    actual, _ = _workspace_translates_intake_failures(
-        workspace, monkeypatch, failure, status, key, message
-    )
+    actual, _ = _workspace_translates_intake_failures(workspace, monkeypatch, failure)
 
     assert actual == status
 
 
-@INTAKE_FAILURES
+@pytest.mark.parametrize(
+    ("failure", "key", "message"),
+    [(failure, key, message) for failure, _, key, message in INTAKE_FAILURE_CASES],
+    ids=INTAKE_FAILURE_IDS,
+)
 def test_workspace_translates_intake_failures_serializes_error(
-    workspace, monkeypatch, failure, status, key, message
+    workspace, monkeypatch, failure, key, message
 ):
-    _, response = _workspace_translates_intake_failures(
-        workspace, monkeypatch, failure, status, key, message
-    )
+    _, response = _workspace_translates_intake_failures(workspace, monkeypatch, failure)
 
     assert json.loads(response) == {key: message}
 
