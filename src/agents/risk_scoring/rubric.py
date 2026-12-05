@@ -7,6 +7,7 @@ from typing import Literal, get_args
 
 from pydantic import Field
 
+from src.agents.risk_scoring.records import RecordStore
 from src.models.schemas import ForbidExtra
 
 type CookingCategory = Literal["oven_reheat", "open_flame", "frying_wok_solid_fuel"]
@@ -93,6 +94,40 @@ class Findings(ForbidExtra):
     exhaust: Finding
     losses: Finding
     scenarios: list[Scenario] = Field(min_length=1)
+
+
+def validate_factor_sources(findings: Findings, store: RecordStore) -> None:
+    records = {entry["id"]: entry["provider"] for entry in store.index}
+    source_rules = {
+        "cooking": {"inspections", "service-records"},
+        "suppression": {"inspections", "service-records"},
+        "exhaust": {"inspections", "service-records"},
+        "losses": {"loss-runs"},
+    }
+    for factor, sources in source_rules.items():
+        finding = getattr(findings, factor)
+        if not finding.evidence_ids:
+            continue
+        if not set(finding.evidence_ids) <= records.keys():
+            raise AssessmentError(f"{factor} cites a record outside the case.")
+        relevant = [
+            store.records[record_id]
+            for record_id in finding.evidence_ids
+            if records[record_id] in sources
+        ]
+        if factor == "exhaust":
+            relevant = [
+                item
+                for item in relevant
+                if (item.model_extra or {}).get("kind") == "exhaust"
+            ]
+        if not relevant and not finding.missing_evidence:
+            raise AssessmentError(f"{factor} needs evidence from an applicable source.")
+        if (
+            not relevant
+            and len({getattr(row, factor) for row in findings.scenarios}) == 1
+        ):
+            raise AssessmentError(f"Unverified {factor} cannot use a single category.")
 
 
 class Assessment(ForbidExtra):

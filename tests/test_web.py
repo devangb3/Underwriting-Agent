@@ -230,12 +230,12 @@ def _review_without_provider_credentials(workspace, monkeypatch):
     return status, response
 
 
-def test_review_without_provider_credentials_returns_error_status(
+def test_review_without_provider_credentials_returns_a_review_result(
     workspace, monkeypatch
 ):
     status, _ = _review_without_provider_credentials(workspace, monkeypatch)
 
-    assert status == 502
+    assert status == 200
 
 
 def test_review_without_provider_credentials_returns_safe_message(
@@ -243,7 +243,7 @@ def test_review_without_provider_credentials_returns_safe_message(
 ):
     _, response = _review_without_provider_credentials(workspace, monkeypatch)
 
-    assert json.loads(response)["error"] == "The model is unavailable."
+    assert json.loads(response)["reason_code"] == "model_unavailable"
 
 
 def test_unexpected_web_failure_returns_a_safe_json_response(workspace, monkeypatch):
@@ -257,3 +257,34 @@ def test_unexpected_web_failure_returns_a_safe_json_response(workspace, monkeypa
         500,
         "The request could not be completed.",
     )
+
+
+def test_review_retry_replays_the_existing_handoff(workspace, monkeypatch):
+    from uuid import uuid4
+
+    from src.models.review_queue import ReviewQueue
+
+    monkeypatch.delenv("OPENROUTER_API_KEY", raising=False)
+    claim = {"value": "unknown", "alternative": None}
+    draft = {
+        "restaurant": {"value": "Diner", "alternative": None},
+        "repair": claim,
+        "property_details": dict.fromkeys(PropertyField, claim),
+    }
+    body = json.dumps({"draft": draft, "as_of": "2026-11-11"})
+    headers = {"Idempotency-Key": str(uuid4())}
+
+    first = _request(workspace, "POST", "/api/review", body, headers)
+    replay = _request(workspace, "POST", "/api/review", body, headers)
+
+    assert (replay, len(ReviewQueue.from_env().pending())) == (first, 1)
+
+
+def test_review_reports_an_unavailable_handoff(workspace, monkeypatch, tmp_path):
+    blocked = tmp_path / "file"
+    blocked.touch()
+    monkeypatch.setenv("UNDERWRITING_REVIEW_DB", str(blocked / "review.db"))
+
+    _, response = _review_without_provider_credentials(workspace, monkeypatch)
+
+    assert json.loads(response)["handoff_status"] == "unavailable"

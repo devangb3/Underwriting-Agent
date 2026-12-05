@@ -1,2 +1,2 @@
-Write APPROVE, DENY or REFER followed by a brief reason in plain text. Ground your reason in the controlling policy and the relevant records. 
+Begin the first line with APPROVE, DENY or REFER, then a colon and a brief reason in plain text. Ground your reason in the controlling policy and the relevant records.
 For REFER, include what would resolve the referral. When given a draft and feedback, reconsider the decision and correct any material error.

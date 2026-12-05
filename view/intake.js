@@ -119,6 +119,7 @@ let draft = null;
 let question = null;
 let currentFile = null;
 let lastReview = null;
+let pendingReview = null;
 let busy = false;
 let reviewing = false;
 let typingBubble = null;
@@ -504,19 +505,13 @@ function parseVerdict(review) {
   }
   const memo = (review.memo ?? "").trim();
   const firstLine = (memo.split(/\r?\n/, 1)[0] ?? "").replace(/^[#\s]+/, "").replaceAll("**", "").trim();
-  const match = firstLine.match(/^(APPROVE|DENY|REFER)\b[:\s—–-]*(.*)$/i);
-  if (match) {
-    const code = match[1].toUpperCase();
-    const rest = match[2].trim();
-    const map = {
-      APPROVE: { kind: "approve", label: "Approve", title: "Recommended for coverage" },
-      DENY: { kind: "deny", label: "Decline", title: "Recommended to decline" },
-      REFER: { kind: "refer", label: "Refer", title: "Referred before a final decision" },
-    };
-    return {
-      ...map[code],
-      headline: rest ? rest.charAt(0).toUpperCase() + rest.slice(1) : firstLine,
-    };
+  const verdicts = {
+    APPROVE: { kind: "approve", label: "Approve", title: "Recommended for coverage" },
+    DENY: { kind: "deny", label: "Decline", title: "Recommended to decline" },
+    REFER: { kind: "refer", label: "Refer", title: "Referred before a final decision" },
+  };
+  if (Object.hasOwn(verdicts, review.verdict)) {
+    return { ...verdicts[review.verdict], headline: firstLine };
   }
   return {
     kind: "refer",
@@ -777,12 +772,16 @@ function renderReview(review) {
   casePill.title = review.case_id;
 
   const escalationBanner = find("escalation-banner");
-  if (review.failed_stage || review.escalation) {
+  if (review.failed_stage || review.escalation || review.verdict === "REFER") {
     escalationBanner.hidden = false;
-    find("escalation-title").textContent = review.failed_stage
-      ? `Stopped at ${stageLabels[review.failed_stage] ?? review.failed_stage}, needs an underwriter`
-      : "Needs an underwriter";
-    find("escalation-body").textContent = review.escalation ?? "";
+    find("escalation-title").textContent = review.handoff_status === "queued"
+      ? "Sent to the underwriter inbox"
+      : review.handoff_status === "unavailable"
+        ? "Could not send to the underwriter inbox"
+        : "Needs an underwriter";
+    find("escalation-body").textContent = review.handoff_status === "unavailable"
+      ? "Run the review again to retry the handoff."
+      : review.escalation ?? "";
   } else {
     escalationBanner.hidden = true;
   }
@@ -796,6 +795,7 @@ function renderReview(review) {
 
 function clearReviewDisplay() {
   lastReview = null;
+  pendingReview = null;
   find("decision-section").hidden = true;
   find("decision-loading").hidden = true;
   find("decision-card").hidden = true;
@@ -924,25 +924,29 @@ reviewButton.addEventListener("click", async () => {
   startReviewStageAnimation();
 
   try {
+    const body = JSON.stringify({ draft, as_of: reviewDate.value });
+    if (pendingReview?.body !== body) {
+      pendingReview = { body, id: crypto.randomUUID() };
+    }
     const response = await fetch("/api/review", {
       method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ draft, as_of: reviewDate.value }),
+      headers: { "Content-Type": "application/json", "Idempotency-Key": pendingReview.id },
+      body,
     });
     const result = await response.json();
     if (!response.ok) throw new Error(result.error ?? "Review is unavailable.");
     stopReviewStageAnimation();
+    if (result.handoff_status !== "unavailable") pendingReview = null;
     renderReview(result);
   } catch (error) {
     stopReviewStageAnimation();
     find("decision-loading").hidden = true;
-    if (lastReview) {
-      find("decision-card").hidden = false;
-    } else {
-      section.hidden = true;
-    }
+    section.hidden = true;
+    find("decision-card").hidden = true;
+    lastReview = null;
     showStatus("error", error instanceof TypeError ? "Could not reach review endpoint." : error.message);
     syncPipelineIdleState();
+    setStagePill("Latest review failed");
   } finally {
     busy = false;
     reviewing = false;

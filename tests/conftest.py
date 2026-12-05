@@ -40,3 +40,8 @@ def services() -> Iterator[EvidenceClient]:
         finally:
             server.should_exit = True
             thread.join(timeout=5)
+
+
+@pytest.fixture(autouse=True)
+def _isolate_reviewer_database(monkeypatch, tmp_path):
+    monkeypatch.setenv("UNDERWRITING_REVIEW_DB", str(tmp_path / "reviews.sqlite3"))
