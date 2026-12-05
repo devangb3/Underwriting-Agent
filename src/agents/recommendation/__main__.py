@@ -6,6 +6,8 @@ import os
 from dataclasses import asdict
 from pathlib import Path
 
+from pydantic import ValidationError
+
 from src.agents.recommendation.agent import recommendation_agent
 from src.agents.recommendation.policy import (
     DEFAULT_POLICY_VERSION,
@@ -14,7 +16,7 @@ from src.agents.recommendation.policy import (
 )
 from src.agents.risk_scoring.records import Case
 from src.agents.risk_scoring.rubric import Assessment
-from src.observability import configure_tracing
+from src.observability import configure_tracing, log_failure
 from src.providers.openrouter import OpenRouter
 from src.views.cli_limits import parse_with_limits
 
@@ -30,11 +32,36 @@ if __name__ == "__main__":
         except PolicyError as error:
             parser.exit(2, f"{error}\n")
         key = os.getenv("OPENROUTER_API_KEY", "")
-        result = recommendation_agent(
-            Case.model_validate_json(args.packet.read_bytes()),
-            Assessment.model_validate_json(args.assessment.read_bytes()),
-            OpenRouter(key, "anthropic/claude-sonnet-5.5"),
-            OpenRouter(key, "openai/gpt-6.2-sol"),
-            policy=policy,
-        )
+        try:
+            case = Case.model_validate_json(args.packet.read_bytes())
+            assessment = Assessment.model_validate_json(args.assessment.read_bytes())
+        except (OSError, ValidationError) as exc:
+            log_failure("read recommendation packet", exc)
+            parser.exit(
+                2,
+                json.dumps(
+                    {"error": "Provide a readable, valid case packet and assessment."}
+                )
+                + "\n",
+            )
+        try:
+            result = recommendation_agent(
+                case,
+                assessment,
+                OpenRouter(key, "anthropic/claude-sonnet-5.5"),
+                OpenRouter(key, "openai/gpt-6.2-sol"),
+                policy=policy,
+            )
+        except Exception as exc:
+            log_failure("review saved case", exc, case.premises_id)
+            parser.exit(
+                1,
+                json.dumps(
+                    {
+                        "error": "Could not review the case.",
+                        "premises_id": case.premises_id,
+                    }
+                )
+                + "\n",
+            )
         print(json.dumps(asdict(result), indent=2))

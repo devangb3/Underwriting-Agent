@@ -648,3 +648,37 @@ def test_research_retries_provider_agnostic_model_error_and_recovers() -> None:
     report = research(DINER, EARLY, model, evidence=gateway)
 
     assert report.premises_id == "D17"
+
+
+@pytest.mark.parametrize("document_ids", [42, "BI1", [None]])
+def test_investigation_rejects_malformed_document_ids_before_gateway(document_ids):
+    from src.agents.enrichment.models import Premises
+
+    gateway = Mock()
+    site = Premises(
+        id="D17",
+        insured_id="INS-D17",
+        address="17 Example Lane",
+        restaurant="Maple Diner",
+    )
+    case = Investigation(DINER, EARLY, gateway, site=site)
+    call = _tool_call(
+        "lookup",
+        "inspections",
+        premises_id=site.id,
+        as_of=EARLY.isoformat(),
+        document_ids=document_ids,
+    )
+
+    with pytest.raises(EvidenceClientError, match="valid fields"):
+        case.execute(call)
+
+
+def test_evidence_client_does_not_retry_a_programming_error(monkeypatch):
+    transport = Mock(side_effect=TypeError("unexpected"))
+    monkeypatch.setattr("src.providers.evidence_mcp._connect", transport)
+
+    with evidence_client() as client, suppress(TypeError):
+        client.call("list_premises", {})
+
+    transport.assert_called_once()

@@ -57,3 +57,7 @@ The web and batch review commands save policy referrals and stopped cases to one
 On a local checkout, run `uv run --locked python -m src.views.reviewer_queue list` to see pending cases. Use `show CASE_ID` to view the submitted claims and available evidence, and `claim CASE_ID --reviewer NAME` to assign the case. For a Compose deployment, run the same commands with `docker compose exec intake python -m src.views.reviewer_queue`.
 
 The browser reuses the review ID when it retries an unconfirmed handoff for the same draft and cutoff. A committed item is returned on replay. The inbox owns a single row per review ID. A failed database write is surfaced so the operator can retry.
+
+## Review time budget
+
+Each four-stage review uses a 180-second elapsed-time budget. Provider operations receive timeouts capped by the remaining budget. New stages and retry waits check the same deadline. Connector retries apply to recognized transport failures. A case that exhausts its budget is routed to the reviewer inbox with the failed stage and available evidence.

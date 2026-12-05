@@ -505,3 +505,60 @@ def test_unexpected_stage_failure_withholds_memo(monkeypatch, target, stage):
         None,
         "An unexpected processing error requires an underwriter.",
     )
+
+
+@pytest.mark.parametrize("cutoff", [0, "2026-11-11T00:00:00", "20261111"])
+def test_review_rejects_non_date_wire_formats(cutoff):
+    with pytest.raises(IntakeError, match="review date"):
+        parse_review({"draft": _web_draft(), "as_of": cutoff})
+
+
+def test_expired_review_budget_returns_a_case_for_handoff(monkeypatch):
+    from src.controllers.handoff import handoff
+
+    model = Mock()
+    models = ReviewModels(model, model, model, model, model)
+    monkeypatch.setattr("src.config.MAX_REVIEW_SECONDS", 0.0)
+    submission = "Example application"
+
+    review = handoff(run_review(submission, CUTOFF, models), {"narrative": submission})
+
+    assert (review.reason_code, review.handoff_status, review.memo) == (
+        "deadline_exceeded",
+        "queued",
+        None,
+    )
+
+
+def test_batch_continues_with_next_file_after_unexpected_exception(
+    tmp_path, monkeypatch, capsys
+):
+    import sys
+
+    from src.models.review import Review, Verdict
+    from src.views import review as cli
+
+    files = [tmp_path / "first.txt", tmp_path / "second.txt"]
+    for file in files:
+        file.write_text("Example application")
+    monkeypatch.setattr(cli, "review_models", Mock())
+    monkeypatch.setattr(cli, "configure_tracing", Mock())
+    monkeypatch.setattr(
+        cli,
+        "run_review",
+        Mock(
+            side_effect=[
+                RuntimeError("unexpected"),
+                Review(case_id="second", as_of=CUTOFF, verdict=Verdict.APPROVE),
+            ]
+        ),
+    )
+    monkeypatch.setattr(
+        sys, "argv", ["review", "--as-of", CUTOFF.isoformat(), *map(str, files)]
+    )
+
+    with pytest.raises(SystemExit):
+        cli.main()
+    results = [json.loads(line) for line in capsys.readouterr().out.splitlines()]
+
+    assert [row["handoff_status"] for row in results] == ["queued", None]

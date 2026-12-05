@@ -32,6 +32,7 @@ ASSETS = {
 
 class IntakeHandler(BaseHTTPRequestHandler):
     timeout = 40
+    _response_started = False
 
     def do_GET(self) -> None:
         asset = ASSETS.get(self.path)
@@ -43,6 +44,7 @@ class IntakeHandler(BaseHTTPRequestHandler):
 
     def do_POST(self) -> None:
         request_id = str(uuid4())
+        self._response_started = False
         try:
             self._post(request_id)
         except ConnectionError:
@@ -51,12 +53,18 @@ class IntakeHandler(BaseHTTPRequestHandler):
             self._json(HTTPStatus.CONFLICT, {"error": str(exc)})
         except TimeoutError as exc:
             log_failure("request timeout", exc, request_id)
+            if self._response_started:
+                self.close_connection = True
+                return
             self._json(
                 HTTPStatus.REQUEST_TIMEOUT,
                 {"error": "The request timed out.", "request_id": request_id},
             )
         except Exception as exc:
             log_failure("web request", exc, request_id)
+            if self._response_started:
+                self.close_connection = True
+                return
             self._json(
                 HTTPStatus.INTERNAL_SERVER_ERROR,
                 {
@@ -203,6 +211,7 @@ class IntakeHandler(BaseHTTPRequestHandler):
         self._send(status, "application/json", json.dumps(data).encode("utf-8"))
 
     def _send(self, status: HTTPStatus, media_type: str, data: bytes) -> None:
+        self._response_started = True
         self.send_response(status)
         self.send_header("Content-Type", f"{media_type}; charset=utf-8")
         self.send_header("Content-Length", str(len(data)))

@@ -23,9 +23,11 @@ from src.models.domain import Application
 from src.models.evidence_gateway import EvidenceError, EvidenceGateway
 from src.models.language_model import ModelError
 from src.models.review import Review, ReviewModels, Stage, Verdict
-from src.observability import log_failure, record_value, tracer
+from src.observability import log_failure, record_value, span_scope
+from src.retry import CaseDeadlineExceeded, check_deadline, with_case_deadline
 
 
+@with_case_deadline
 def run_review(
     submission: str | Application,
     cutoff: date,
@@ -42,17 +44,19 @@ def run_review(
     assessment = None
     report = None
     stage: Stage = "intake"
-    with tracer.start_as_current_span(
+    with span_scope(
         "underwriting.review",
-        attributes={"openinference.span.kind": "CHAIN", "case.id": case_id},
+        {"openinference.span.kind": "CHAIN", "case.id": case_id},
     ) as span:
         record_value(span, "input", {"submission": submission, "as_of": cutoff})
         try:
+            check_deadline()
             if isinstance(submission, str):
                 application, _ = extract_application(submission, models.intake)
             else:
                 application = submission
             stage = "enrichment"
+            check_deadline()
             report = research(
                 application,
                 cutoff,
@@ -62,9 +66,11 @@ def run_review(
             )
             site = report.premises_id
             stage = "risk_scoring"
+            check_deadline()
             case = Case.model_validate(report.model_dump())
             assessment = score_risk(case, models.scoring, rubric=rubric)
             stage = "recommendation"
+            check_deadline()
             decision = recommendation_agent(
                 case,
                 assessment,
@@ -73,6 +79,7 @@ def run_review(
                 policy=policy,
                 rubric=rubric,
             )
+            check_deadline()
             review = Review(
                 case_id=case_id,
                 as_of=cutoff,
@@ -107,8 +114,12 @@ def run_review(
                 as_of=cutoff,
                 premises_id=site,
                 assessment=assessment,
-                escalation=f"Automated {stage.replace('_', ' ')} could not complete.",
-                reason_code="stage_failed",
+                escalation="The case exceeded its review time budget."
+                if isinstance(error, CaseDeadlineExceeded)
+                else f"Automated {stage.replace('_', ' ')} could not complete.",
+                reason_code="deadline_exceeded"
+                if isinstance(error, CaseDeadlineExceeded)
+                else "stage_failed",
                 failed_stage=stage,
             )
         except Exception as exc:

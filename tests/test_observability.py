@@ -242,3 +242,22 @@ def test_unsupported_trace_value_is_logged_without_failing(spans, caplog):
         observability.record_value(span, "input", {"unsupported"})
 
     assert "exception=TypeError" in caplog.text
+
+
+def test_span_exports_only_exception_type_by_default(spans):
+    with suppress(ValueError), observability.span_scope("case", {}):
+        raise ValueError("private applicant data")
+
+    span = spans.get_finished_spans()[0]
+    assert (span.status.description, span.events) == ("ValueError", ())
+
+
+def test_unavailable_trace_provider_does_not_interrupt_processing(monkeypatch):
+    from unittest.mock import Mock
+
+    broken = Mock()
+    broken.start_as_current_span.side_effect = RuntimeError("unavailable")
+    monkeypatch.setattr(observability, "tracer", broken)
+
+    with observability.span_scope("case", {}) as span:
+        assert span.is_recording() is False

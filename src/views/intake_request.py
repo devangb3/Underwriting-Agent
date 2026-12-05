@@ -6,7 +6,7 @@ from dataclasses import dataclass
 from datetime import date
 from pathlib import PurePath
 
-from pydantic import ValidationError
+from pydantic import ValidationError, field_validator
 
 from src.agents.intake.agent import parse_repair_date
 from src.agents.intake.errors import IntakeError
@@ -152,6 +152,16 @@ def _matches_format(media_type: str, content: bytes) -> bool:
 class ReviewRequest(ForbidExtra):
     draft: DraftPayload
     as_of: date
+
+    @field_validator("as_of", mode="before")
+    @classmethod
+    def validate_cutoff(cls, value: object) -> date:
+        if not isinstance(value, str) or len(value) != 10:
+            raise ValueError("Use YYYY-MM-DD for the review date.")
+        parsed = date.fromisoformat(value)
+        if parsed.isoformat() != value:
+            raise ValueError("Use YYYY-MM-DD for the review date.")
+        return parsed
 
 
 def parse_review(body: object) -> tuple[Application, date, str | None]:

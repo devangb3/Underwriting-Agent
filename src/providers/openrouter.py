@@ -11,6 +11,7 @@ from src.models.language_model import Completion, ModelDocument, ModelError
 from src.models.schemas import JsonObject, LlmResponse, openrouter_json_schema
 from src.models.tool_chat import Message, ToolTurn
 from src.observability import model_span, record_model_response
+from src.retry import CaseDeadlineExceeded, case_timeout, check_deadline
 
 CHAT_COMPLETIONS_URL = "https://openrouter.ai/api/v1/chat/completions"
 DEFAULT_MODEL = "openai/gpt-6.1-terra"
@@ -181,10 +182,17 @@ class OpenRouter:
         )
         request.add_unredirected_header("Authorization", f"Bearer {self._api_key}")
         try:
-            with urlopen(request, timeout=REQUEST_TIMEOUT) as response:
-                body: object = json.load(response)
+            with urlopen(request, timeout=case_timeout(REQUEST_TIMEOUT)) as response:
+                chunks = bytearray()
+                while chunk := response.read1(65536):
+                    check_deadline()
+                    chunks.extend(chunk)
+                check_deadline()
+                body: object = json.loads(chunks)
         except HTTPError as error:
             raise OpenRouterError(f"OpenRouter returned HTTP {error.code}.") from error
+        except CaseDeadlineExceeded:
+            raise
         except (OSError, HTTPException) as error:
             raise OpenRouterError(
                 "Could not complete the OpenRouter request."

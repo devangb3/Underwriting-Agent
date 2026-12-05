@@ -179,7 +179,7 @@ def _recommendation_provider_timeout(bakery):
 def test_recommendation_provider_timeout_reports_escalation(bakery):
     result, _ = _recommendation_provider_timeout(bakery)
 
-    assert result.escalation == "Recommendation review failed: timed out"
+    assert result.escalation == "The recommendation model is unavailable."
 
 
 def test_recommendation_provider_timeout_retries_optimizer(bakery):
