@@ -5,6 +5,8 @@ services:
     command: ["python", "-m", "src.views.web", "--host", "0.0.0.0", "--port", "${INTAKE_PORT:-48763}"]
     ports:
       - "127.0.0.1:${INTAKE_PORT:-48763}:${INTAKE_PORT:-48763}"
+    volumes:
+      - review-data:/app/data/intake
     depends_on:
       evidence:
         condition: service_healthy
@@ -31,3 +33,6 @@ services:
       timeout: 3s
       retries: 5
       start_period: 5s
+
+volumes:
+  review-data:

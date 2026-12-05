@@ -7,12 +7,15 @@ from http import HTTPStatus
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from typing import cast
-from uuid import uuid4
+from uuid import UUID, uuid4
 
 from src.agents.intake.errors import IntakeError, OutsideIntakeScope
 from src.agents.intake.interview import advance_intake
+from src.controllers.handoff import handoff
 from src.controllers.pipeline import run_review
 from src.models.language_model import ModelError
+from src.models.review import Review
+from src.models.review_queue import ReviewConflict, ReviewQueue
 from src.observability import configure_tracing, log_failure
 from src.providers.openrouter import OpenRouter
 from src.providers.review_models import review_models
@@ -44,6 +47,8 @@ class IntakeHandler(BaseHTTPRequestHandler):
             self._post(request_id)
         except ConnectionError:
             return
+        except ReviewConflict as exc:
+            self._json(HTTPStatus.CONFLICT, {"error": str(exc)})
         except TimeoutError as exc:
             log_failure("request timeout", exc, request_id)
             self._json(
@@ -148,18 +153,50 @@ class IntakeHandler(BaseHTTPRequestHandler):
         except IntakeError as error:
             self._json(HTTPStatus.BAD_REQUEST, {"error": str(error)})
             return
+        key = self.headers.get("Idempotency-Key")
+        try:
+            case_id = request_id if key is None else str(UUID(key))
+        except ValueError:
+            self._json(HTTPStatus.BAD_REQUEST, {"error": "Use a valid review ID."})
+            return
+
+        submission = (
+            {"draft": body["draft"], "as_of": cutoff.isoformat()}
+            if isinstance(body, dict)
+            else {}
+        )
+        previous = None
+        try:
+            previous = ReviewQueue.from_env().find(case_id, submission)
+        except ReviewConflict:
+            raise
+        except Exception as exc:
+            log_failure("read reviewer inbox", exc, case_id)
+        if previous is not None:
+            self._json(HTTPStatus.OK, previous.model_dump(mode="json"))
+            return
         try:
             models = review_models()
-        except ModelError as error:
-            log_failure("model request", error, request_id)
-            self._json(
-                HTTPStatus.BAD_GATEWAY,
-                {"error": "The model is unavailable.", "request_id": request_id},
+        except Exception as exc:
+            log_failure("initialize review models", exc, case_id)
+            review = Review(
+                case_id=case_id,
+                as_of=cutoff,
+                escalation="The review models are unavailable.",
+                failed_stage="enrichment",
+                reason_code="model_unavailable"
+                if isinstance(exc, ModelError)
+                else "unexpected_error",
             )
-            return
-        review = run_review(
-            application, cutoff, models, repair_status=repair_status, case_id=request_id
-        )
+        else:
+            review = run_review(
+                application,
+                cutoff,
+                models,
+                repair_status=repair_status,
+                case_id=case_id,
+            )
+        review = handoff(review, submission)
         self._json(HTTPStatus.OK, review.model_dump(mode="json"))
 
     def _json(self, status: HTTPStatus, data: dict[str, object]) -> None:

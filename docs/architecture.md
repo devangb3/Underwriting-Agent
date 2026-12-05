@@ -49,3 +49,11 @@ Trace every attempt by case, review version, stage, and attempt number. Record i
 The controller stops the current case and withholds its memo on a stage failure. The web and batch entry points keep independent requests and files isolated. Responses carry a case or request ID, and diagnostic logs use that ID and the failed operation.
 
 Phoenix records model and operational metadata by default. Set `UNDERWRITING_TRACE_PAYLOADS=1` to include payloads in a controlled environment with synthetic data.
+
+## Reviewer inbox
+
+The web and batch review commands save policy referrals and stopped cases to one SQLite inbox. Set `UNDERWRITING_REVIEW_DB` to use a different private, writable location. Docker Compose mounts a persistent volume at the default location. Restrict access to the database and its backups to underwriting operators.
+
+On a local checkout, run `uv run --locked python -m src.views.reviewer_queue list` to see pending cases. Use `show CASE_ID` to view the submitted claims and available evidence, and `claim CASE_ID --reviewer NAME` to assign the case. For a Compose deployment, run the same commands with `docker compose exec intake python -m src.views.reviewer_queue`.
+
+The browser reuses the review ID when it retries an unconfirmed handoff for the same draft and cutoff. A committed item is returned on replay. The inbox owns a single row per review ID. A failed database write is surfaced so the operator can retry.

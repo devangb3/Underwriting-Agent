@@ -119,6 +119,7 @@ let draft = null;
 let question = null;
 let currentFile = null;
 let lastReview = null;
+let pendingReview = null;
 let busy = false;
 let reviewing = false;
 let typingBubble = null;
@@ -771,12 +772,16 @@ function renderReview(review) {
   casePill.title = review.case_id;
 
   const escalationBanner = find("escalation-banner");
-  if (review.failed_stage || review.escalation) {
+  if (review.failed_stage || review.escalation || review.verdict === "REFER") {
     escalationBanner.hidden = false;
-    find("escalation-title").textContent = review.failed_stage
-      ? `Stopped at ${stageLabels[review.failed_stage] ?? review.failed_stage}, needs an underwriter`
-      : "Needs an underwriter";
-    find("escalation-body").textContent = review.escalation ?? "";
+    find("escalation-title").textContent = review.handoff_status === "queued"
+      ? "Sent to the underwriter inbox"
+      : review.handoff_status === "unavailable"
+        ? "Could not send to the underwriter inbox"
+        : "Needs an underwriter";
+    find("escalation-body").textContent = review.handoff_status === "unavailable"
+      ? "Run the review again to retry the handoff."
+      : review.escalation ?? "";
   } else {
     escalationBanner.hidden = true;
   }
@@ -790,6 +795,7 @@ function renderReview(review) {
 
 function clearReviewDisplay() {
   lastReview = null;
+  pendingReview = null;
   find("decision-section").hidden = true;
   find("decision-loading").hidden = true;
   find("decision-card").hidden = true;
@@ -918,25 +924,29 @@ reviewButton.addEventListener("click", async () => {
   startReviewStageAnimation();
 
   try {
+    const body = JSON.stringify({ draft, as_of: reviewDate.value });
+    if (pendingReview?.body !== body) {
+      pendingReview = { body, id: crypto.randomUUID() };
+    }
     const response = await fetch("/api/review", {
       method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ draft, as_of: reviewDate.value }),
+      headers: { "Content-Type": "application/json", "Idempotency-Key": pendingReview.id },
+      body,
     });
     const result = await response.json();
     if (!response.ok) throw new Error(result.error ?? "Review is unavailable.");
     stopReviewStageAnimation();
+    if (result.handoff_status !== "unavailable") pendingReview = null;
     renderReview(result);
   } catch (error) {
     stopReviewStageAnimation();
     find("decision-loading").hidden = true;
-    if (lastReview) {
-      find("decision-card").hidden = false;
-    } else {
-      section.hidden = true;
-    }
+    section.hidden = true;
+    find("decision-card").hidden = true;
+    lastReview = null;
     showStatus("error", error instanceof TypeError ? "Could not reach review endpoint." : error.message);
     syncPipelineIdleState();
+    setStagePill("Latest review failed");
   } finally {
     busy = false;
     reviewing = false;
