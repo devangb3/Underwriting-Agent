@@ -7,12 +7,13 @@ from http import HTTPStatus
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from typing import cast
+from uuid import uuid4
 
 from src.agents.intake.errors import IntakeError, OutsideIntakeScope
 from src.agents.intake.interview import advance_intake
 from src.controllers.pipeline import run_review
 from src.models.language_model import ModelError
-from src.observability import configure_tracing
+from src.observability import configure_tracing, log_failure
 from src.providers.openrouter import OpenRouter
 from src.providers.review_models import review_models
 from src.views.cli_limits import LIMITS, parse_with_limits
@@ -38,6 +39,28 @@ class IntakeHandler(BaseHTTPRequestHandler):
         self._send(HTTPStatus.OK, media_type, (ASSET_ROOT / filename).read_bytes())
 
     def do_POST(self) -> None:
+        request_id = str(uuid4())
+        try:
+            self._post(request_id)
+        except ConnectionError:
+            return
+        except TimeoutError as exc:
+            log_failure("request timeout", exc, request_id)
+            self._json(
+                HTTPStatus.REQUEST_TIMEOUT,
+                {"error": "The request timed out.", "request_id": request_id},
+            )
+        except Exception as exc:
+            log_failure("web request", exc, request_id)
+            self._json(
+                HTTPStatus.INTERNAL_SERVER_ERROR,
+                {
+                    "error": "The request could not be completed.",
+                    "request_id": request_id,
+                },
+            )
+
+    def _post(self, request_id: str) -> None:
         if self.path not in {"/api/intake", "/api/review"}:
             self._json(HTTPStatus.NOT_FOUND, {"error": "Page not found."})
             return
@@ -76,7 +99,7 @@ class IntakeHandler(BaseHTTPRequestHandler):
             return
 
         if self.path == "/api/review":
-            self._review(body)
+            self._review(body, request_id)
             return
         try:
             request = parse_request(body)
@@ -97,7 +120,11 @@ class IntakeHandler(BaseHTTPRequestHandler):
             self._json(HTTPStatus.OK, {"scope_notice": str(error)})
             return
         except ModelError as error:
-            self._json(HTTPStatus.BAD_GATEWAY, {"error": str(error)})
+            log_failure("model request", error, request_id)
+            self._json(
+                HTTPStatus.BAD_GATEWAY,
+                {"error": "The model is unavailable.", "request_id": request_id},
+            )
             return
         except IntakeError:
             self._json(
@@ -115,7 +142,7 @@ class IntakeHandler(BaseHTTPRequestHandler):
             },
         )
 
-    def _review(self, body: object) -> None:
+    def _review(self, body: object, request_id: str) -> None:
         try:
             application, cutoff, repair_status = parse_review(body)
         except IntakeError as error:
@@ -124,9 +151,15 @@ class IntakeHandler(BaseHTTPRequestHandler):
         try:
             models = review_models()
         except ModelError as error:
-            self._json(HTTPStatus.BAD_GATEWAY, {"error": str(error)})
+            log_failure("model request", error, request_id)
+            self._json(
+                HTTPStatus.BAD_GATEWAY,
+                {"error": "The model is unavailable.", "request_id": request_id},
+            )
             return
-        review = run_review(application, cutoff, models, repair_status=repair_status)
+        review = run_review(
+            application, cutoff, models, repair_status=repair_status, case_id=request_id
+        )
         self._json(HTTPStatus.OK, review.model_dump(mode="json"))
 
     def _json(self, status: HTTPStatus, data: dict[str, object]) -> None:
