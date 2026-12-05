@@ -2,6 +2,8 @@
 
 **Repository:** [https://github.com/devangb3/Underwriting-Agent](https://github.com/devangb3/Underwriting-Agent)
 
+[Underwriting design](https://github.com/devangb3/Underwriting-Agent/blob/7ca951a932f4a19027d7848f42a75cca45eb8f4f/docs/underwriting-design.md) · [Pipeline architecture](https://github.com/devangb3/Underwriting-Agent/blob/7ca951a932f4a19027d7848f42a75cca45eb8f4f/docs/architecture.md) · [Architecture comparison](https://github.com/devangb3/Underwriting-Agent/blob/5dd8ce7bc9b52885ce8e3e67a69557a5a24e3d73/docs/architecture-comparison.md)
+
 This project is a four-agent pipeline that reviews restaurant applications for commercial fire insurance. Instead of asking one model to make the entire decision in a single step, it divides the work into four focused stages: capturing what the applicant reports, checking those claims against official records, scoring the fire risk, and writing a final recommendation to approve, deny, or refer the case to a human underwriter.
 
 
@@ -12,16 +14,16 @@ This project is a four-agent pipeline that reviews restaurant applications for c
 Each agent receives only the typed input it needs for its stage and returns a structured output to the pipeline controller, which passes that result to the next stage. Keeping state out of a shared mutable store avoids hidden side effects, makes every handoff visible in traces, and lets each agent be unit-tested on its own with a fixed input.
 
 - **Intake**
-  - *Reads:* The raw application narrative.
+  - *Reads:* The raw application narrative. [Intake implementation](https://github.com/devangb3/Underwriting-Agent/blob/7ca951a932f4a19027d7848f42a75cca45eb8f4f/src/agents/intake/agent.py).
   - *Produces:* Structured applicant claims (`Application`), including the restaurant name, property details, reported incidents, and any stated repair dates.
 - **Enrichment**
-  - *Reads:* The structured `Application` claims and an evidence cutoff date (`as_of`), plus records retrieved from the evidence service.
+  - *Reads:* The structured `Application` claims and an evidence cutoff date (`as_of`), plus records retrieved from the evidence service. [Enrichment implementation](https://github.com/devangb3/Underwriting-Agent/blob/7ca951a932f4a19027d7848f42a75cca45eb8f4f/src/agents/enrichment/research.py).
   - *Produces:* A verified evidence report (`Report`) listing supporting record IDs, conflicts between claims and records, and any unresolved facts.
 - **Risk scoring**
-  - *Reads:* The validated evidence packet (`Case`) and the R1 fire-risk scoring rubric.
+  - *Reads:* The validated evidence packet (`Case`) and the [R1 fire-risk scoring rubric](https://github.com/devangb3/Underwriting-Agent/blob/7ca951a932f4a19027d7848f42a75cca45eb8f4f/src/agents/risk_scoring/rubric.py).
   - *Produces:* A risk `Assessment` containing the calculated score (or score range when evidence is incomplete), factor-by-factor reasoning, and the evidence IDs behind each factor.
 - **Recommendation**
-  - *Reads:* The validated `Case`, the risk `Assessment`, and the P1 underwriting decision policy.
+  - *Reads:* The validated `Case`, the risk `Assessment`, and the [P1 underwriting decision policy](https://github.com/devangb3/Underwriting-Agent/blob/7ca951a932f4a19027d7848f42a75cca45eb8f4f/src/agents/recommendation/prompts/policies/P1.txt).
   - *Produces:* A final underwriting memo recommending `APPROVE`, `DENY`, or `REFER` with supporting citations—or an escalation reason if a stage fails.
 
 ![Original design note showing the four agent responsibilities and the rationale for explicit message passing.](misc/screenshots/01-state-and-memory-design.png)
@@ -265,7 +267,7 @@ def test_recommendation_after_critique_requests_second_review(
 
 ## 3. Full pipeline and message passing
 
-![Underwriting pipeline architecture showing agent handoffs, evidence retrieval, and escalation.](docs/architecture.svg)
+[![Underwriting pipeline architecture showing agent handoffs, evidence retrieval, and escalation.](docs/architecture.svg)](https://github.com/devangb3/Underwriting-Agent/blob/7ca951a932f4a19027d7848f42a75cca45eb8f4f/docs/architecture.svg)
 
 The pipeline controller ([`src/controllers/pipeline.py`](https://github.com/devangb3/Underwriting-Agent/blob/7ca951a932f4a19027d7848f42a75cca45eb8f4f/src/controllers/pipeline.py)) connects all four stages in sequence through explicit message passing:
 
@@ -276,9 +278,9 @@ The pipeline controller ([`src/controllers/pipeline.py`](https://github.com/deva
 
 Both the batch CLI and web submissions run through this same controller.
 
-![src/controllers/pipeline.py · lines 24–63](misc/screenshots/03a-pipeline-handoffs.png)
+[![src/controllers/pipeline.py · lines 24–63](misc/screenshots/03a-pipeline-handoffs.png)](https://github.com/devangb3/Underwriting-Agent/blob/7ca951a932f4a19027d7848f42a75cca45eb8f4f/src/controllers/pipeline.py#L24-L63)
 
-![src/controllers/pipeline.py · lines 64–93](misc/screenshots/03b-pipeline-result.png)
+[![src/controllers/pipeline.py · lines 64–93](misc/screenshots/03b-pipeline-result.png)](https://github.com/devangb3/Underwriting-Agent/blob/7ca951a932f4a19027d7848f42a75cca45eb8f4f/src/controllers/pipeline.py#L64-L93)
 
 Every completed run returns a `Review` object ([`src/models/review.py`](https://github.com/devangb3/Underwriting-Agent/blob/7ca951a932f4a19027d7848f42a75cca45eb8f4f/src/models/review.py)) that holds either the finished recommendation memo or, if a stage fails after retrying, the failed stage and escalation reason for human review.
 
@@ -296,7 +298,7 @@ class Review(BaseModel):
     failed_stage: Stage | None = None
 ```
 
-The batch CLI accepts one or more application files, prints one JSON `Review` per application, and continues processing the remaining files if an individual case fails.
+The [batch CLI](https://github.com/devangb3/Underwriting-Agent/blob/7ca951a932f4a19027d7848f42a75cca45eb8f4f/src/views/review.py) accepts one or more application files, prints one JSON `Review` per application, and continues processing the remaining files if an individual case fails.
 
 ```sh
 uv run --locked --env-file .env python -m src.views.review --as-of 2026-11-11 \
@@ -314,11 +316,11 @@ Every review is traced with OpenTelemetry and exported to Phoenix over OTLP/HTTP
 
 Inside the OpenRouter provider ([`src/providers/openrouter.py`](https://github.com/devangb3/Underwriting-Agent/blob/7ca951a932f4a19027d7848f42a75cca45eb8f4f/src/providers/openrouter.py)), every structured and tool-calling request goes through `_call_with_fallback`. Token usage and cost are recorded on the span by `record_model_response` as soon as the HTTP response arrives, before `parse(body)` validates it. That way a response rejected by validation still counts toward observed cost. If the primary model fails, the fallback model's call gets its own LLM span with its own usage.
 
-![src/observability.py · lines 22–49](misc/screenshots/04a-tracing-export.png)
+[![src/observability.py · lines 22–49](misc/screenshots/04a-tracing-export.png)](https://github.com/devangb3/Underwriting-Agent/blob/7ca951a932f4a19027d7848f42a75cca45eb8f4f/src/observability.py#L22-L49)
 
-![src/observability.py · lines 52–78](misc/screenshots/04b-stage-spans.png)
+[![src/observability.py · lines 52–78](misc/screenshots/04b-stage-spans.png)](https://github.com/devangb3/Underwriting-Agent/blob/7ca951a932f4a19027d7848f42a75cca45eb8f4f/src/observability.py#L52-L78)
 
-![src/observability.py · lines 118–141](misc/screenshots/04c-provider-usage.png)
+[![src/observability.py · lines 118–141](misc/screenshots/04c-provider-usage.png)](https://github.com/devangb3/Underwriting-Agent/blob/7ca951a932f4a19027d7848f42a75cca45eb8f4f/src/observability.py#L118-L141)
 
 [`src/providers/openrouter.py`](https://github.com/devangb3/Underwriting-Agent/blob/7ca951a932f4a19027d7848f42a75cca45eb8f4f/src/providers/openrouter.py)
 
@@ -360,7 +362,7 @@ The PDF includes the complete Phoenix span exports as embedded attachments. Open
 
 ### B12 · Juniper Oven Bakery — **APPROVE**
 
-*Low-risk, oven-only bakery with verified safety controls and three claim-free years.*
+*Low-risk, oven-only bakery with verified safety controls and three claim-free years.* [B12 sample application](https://github.com/devangb3/Underwriting-Agent/blob/7ca951a932f4a19027d7848f42a75cca45eb8f4f/examples/uploads/B12-oven-bakery.txt).
 
 
 ![Phoenix root span for B12, showing the submitted application and the beginning of the review output.](misc/screenshots/05a-b12-bakery-trace.png)
@@ -387,7 +389,7 @@ Recommendation    7.99 s   2   6,091     912  $0.02267450
 
 ### F24 · Copper Basket Takeaway — **REFER (Open Official Order)**
 
-*Takeaway kitchen with a reported equipment failure and an unresolved official fire order.*
+*Takeaway kitchen with a reported equipment failure and an unresolved official fire order.* [F24 sample application](https://github.com/devangb3/Underwriting-Agent/blob/7ca951a932f4a19027d7848f42a75cca45eb8f4f/examples/uploads/F24-takeaway.txt).
 
 ![Phoenix root span for F24, showing the submitted application and the beginning of the review output.](misc/screenshots/05b-f24-takeaway-trace.png)
 
@@ -414,7 +416,7 @@ Recommendation   18.49 s   3  10,217   2,029  $0.04220350
 
 ### D17 · Maple Diner — **REFER (Missing Proof of Repair)**
 
-*Diner that reported fixing a fire-suppression failure on November 10, but lacked the official pass test by the November 11 cutoff.*
+*Diner that reported fixing a fire-suppression failure on November 10, but lacked the official pass test by the November 11 cutoff.* [D17 sample application](https://github.com/devangb3/Underwriting-Agent/blob/7ca951a932f4a19027d7848f42a75cca45eb8f4f/examples/uploads/D17-diner.txt).
 
 
 ![Phoenix root span for D17, showing the submitted application and the beginning of the review output.](misc/screenshots/05c-d17-diner-trace.png)
@@ -574,21 +576,21 @@ The full local suite passes (375 tests). It includes the pipeline integration te
 
 ### GitHub Actions CI
 
-[GitHub Actions CI run #48](https://github.com/devangb3/Underwriting-Agent/actions/runs/47462315136) ([pull request #9](https://github.com/devangb3/Underwriting-Agent/pull/9)) passed on `feat/agent-improvements` at commit `047ad91` in [devangb3/Underwriting-Agent](https://github.com/devangb3/Underwriting-Agent). The `checks` job finished in 11 seconds and passed every step: locked dependency sync (`uv sync --locked`), Ruff formatting and linting, static type checking (`ty`), and the full `pytest` suite (371 tests at that commit). After PR #9 merged, [CI run #51](https://github.com/devangb3/Underwriting-Agent/actions/runs/47464545426) passed on `main` at the [submitted commit `7ca951a`](https://github.com/devangb3/Underwriting-Agent/commit/7ca951a932f4a19027d7848f42a75cca45eb8f4f), with all 375 tests passing.
+[GitHub Actions CI run #48](https://github.com/devangb3/Underwriting-Agent/actions/runs/47462315136) ([pull request #9](https://github.com/devangb3/Underwriting-Agent/pull/9)) passed on `feat/agent-improvements` at commit `047ad91` in [devangb3/Underwriting-Agent](https://github.com/devangb3/Underwriting-Agent). The `checks` job finished in 11 seconds and passed every step: locked dependency sync (`uv sync --locked`), Ruff formatting and linting, static type checking (`ty`), and the full `pytest` suite (371 tests at that commit). After PR #9 merged, [CI run #51](https://github.com/devangb3/Underwriting-Agent/actions/runs/47464545426) passed on `main` at the [code commit `7ca951a`](https://github.com/devangb3/Underwriting-Agent/commit/7ca951a932f4a19027d7848f42a75cca45eb8f4f), with all 375 tests passing. See the [CI workflow](https://github.com/devangb3/Underwriting-Agent/blob/7ca951a932f4a19027d7848f42a75cca45eb8f4f/.github/workflows/ci.yml).
 
-![Passing steps in the checks job for GitHub Actions run #48.](misc/screenshots/ci-latest.png)
+[![Passing steps in the checks job for GitHub Actions run #48.](misc/screenshots/ci-latest.png)](https://github.com/devangb3/Underwriting-Agent/actions/runs/47462315136)
 
 ## 9. What we added beyond the assignment
 
-**Interactive intake.** The lab could be completed with three text applications. We also built a browser interview that accepts text, PDFs, and images, asks about missing details, and lets the applicant correct conflicting statements before submitting or downloading the claims. This lets an applicant distinguish “the contractor repaired the fryer” from “the fryer passed its retest.” Enrichment can then look for proof of the specific claim.
+**[Interactive intake](https://github.com/devangb3/Underwriting-Agent/blob/7ca951a932f4a19027d7848f42a75cca45eb8f4f/docs/intake-interview.md).** The lab could be completed with three text applications. We also built a browser interview that accepts text, PDFs, and images, asks about missing details, and lets the applicant correct conflicting statements before submitting or downloading the claims. This lets an applicant distinguish “the contractor repaired the fryer” from “the fryer passed its retest.” Enrichment can then look for proof of the specific claim.
 
-**Dated evidence retrieval.** We put mock inspections, service records, and carrier loss runs behind an MCP server. The agent can search a premises’ records and follow a reference to another document, subject to the review date. For Maple Diner, the November 10 job card was available on November 11, but the field certificate became available on November 12. The cutoff lets us reproduce what an underwriter could have known on either day.
+**Dated evidence retrieval.** We put mock inspections, service records, and carrier loss runs behind an [MCP server](https://github.com/devangb3/Underwriting-Agent/blob/7ca951a932f4a19027d7848f42a75cca45eb8f4f/mock_apis/server.py). The agent can search a premises’ records and follow a reference to another document, subject to the review date. For Maple Diner, the November 10 job card was available on November 11, but the field certificate became available on November 12. The cutoff lets us reproduce what an underwriter could have known on either day.
 
 **Scoring with incomplete evidence.** The model classifies factors and cites records it opened. Python validates those citations and calculates the R1 totals. Maple Diner’s November 11 packet supported two possible scores, 4 and 14. Carrying both into recommendation shows the underwriter exactly which unresolved fact could change the decision.
 
 **Independent memo review and a fourth run.** A separate evaluator checks the draft against policy P1 and the evidence. A standalone test omits carrier record BL0 from a bakery approval and verifies that the revised memo includes it. We also ran Maple Diner at a November 4 cutoff with a witnessed failed retest (DI5). The original three runs produced one approval and two referrals. The additional run showed what evidence justified a denial while the appliances were still in use.
 
-**Repeatable runs and diagnostic detail.** Docker Compose starts the intake app and evidence service together. Saved case packets and standalone commands let us rerun one agent, while the batch command continues with the next application if a case fails. Configurable limits bound model turns, tool calls, retries, and review rounds. Nested Phoenix spans show which lookup or revision consumed time and tokens, including billed responses that failed validation.
+**Repeatable runs and diagnostic detail.** [Docker Compose](https://github.com/devangb3/Underwriting-Agent/blob/7ca951a932f4a19027d7848f42a75cca45eb8f4f/compose.yaml) starts the intake app and evidence service together. [Saved case packets](https://github.com/devangb3/Underwriting-Agent/tree/7ca951a932f4a19027d7848f42a75cca45eb8f4f/examples/risk_scoring) and [standalone commands](https://github.com/devangb3/Underwriting-Agent/blob/7ca951a932f4a19027d7848f42a75cca45eb8f4f/README.md) let us rerun one agent, while the batch command continues with the next application if a case fails. Configurable limits bound model turns, tool calls, retries, and review rounds. Nested Phoenix spans show which lookup or revision consumed time and tokens, including billed responses that failed validation.
 
 Each review also separates **short-term (working) memory** from **long-term persistence**: every agent creates a fresh per-request message list discarded at stage end (preventing **context bleed** across cases).
 
@@ -603,9 +605,9 @@ Each review also separates **short-term (working) memory** from **long-term pers
 
 ### Four-agent and single-agent benchmark
 
-We ran 27 live model experiments, including six underwriting cases across three configurations and additional policy-change and guardrail checks. Both single-agent baselines received the same domain rules, MCP evidence tools, R1 rubric and P1 policy. One used `openai/gpt-6.1-terra` and the other used `anthropic/claude-sonnet-5.5`. The four-agent pipeline used Terra for the first three stages, Sonnet for drafting and `openai/gpt-6.2-sol` for independent review. See the [pipeline architecture](https://github.com/devangb3/Underwriting-Agent/blob/7ca951a932f4a19027d7848f42a75cca45eb8f4f/docs/architecture.md) and [underwriting design](https://github.com/devangb3/Underwriting-Agent/blob/7ca951a932f4a19027d7848f42a75cca45eb8f4f/docs/underwriting-design.md).
+We ran 27 live model experiments, including six underwriting cases across three configurations and additional policy-change and guardrail checks. Both single-agent baselines received the same domain rules, MCP evidence tools, R1 rubric and P1 policy. One used `openai/gpt-6.1-terra` and the other used `anthropic/claude-sonnet-5.5`. The four-agent pipeline used Terra for the first three stages, Sonnet for drafting and `openai/gpt-6.2-sol` for independent review. See the [full benchmark report](https://github.com/devangb3/Underwriting-Agent/blob/5dd8ce7bc9b52885ce8e3e67a69557a5a24e3d73/docs/architecture-comparison.md) for methodology and per-case results.
 
-![Live benchmark comparison across the four-agent pipeline and both single-agent baselines.](docs/architecture-comparison.svg)
+[![Live benchmark comparison across the four-agent pipeline and both single-agent baselines.](docs/architecture-comparison.svg)](https://github.com/devangb3/Underwriting-Agent/blob/5dd8ce7bc9b52885ce8e3e67a69557a5a24e3d73/docs/architecture-comparison.svg)
 
 | Metric (6-Case Live Benchmark) | Four-Agent Pipeline (`terra` + `sonnet-5.5` + `gpt-6.2-sol`) | Single Agent (`gpt-6.1-terra`) | Single Agent (`claude-sonnet-5.5`) |
 | --- | --- | --- | --- |
