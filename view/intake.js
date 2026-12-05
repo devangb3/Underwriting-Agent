@@ -1,4 +1,5 @@
 const find = (id) => document.getElementById(id);
+
 const form = find("intake-form");
 const message = find("message");
 const fileInput = find("attachment");
@@ -6,22 +7,122 @@ const composer = form.querySelector(".composer");
 const transcript = find("transcript");
 const introduction = transcript.firstElementChild.cloneNode(true);
 const send = find("send");
-const example = find("example");
 const reset = find("reset");
 const attach = find("attach-button");
 const remove = find("remove-file");
 const download = find("download");
+const reviewButton = find("review");
+const reviewDate = find("review-date");
+const reviewSpinner = find("review-spinner");
+const reviewButtonLabel = find("review-button-label");
+const exampleButtons = [...document.querySelectorAll("[data-example]")];
+
 const acceptedExtensions = new Set(["pdf", "png", "jpg", "jpeg", "webp", "txt"]);
+const stages = ["intake", "enrichment", "risk_scoring", "recommendation"];
+const stageLabels = {
+  intake: "Intake",
+  enrichment: "Enrichment",
+  risk_scoring: "Risk Scoring",
+  recommendation: "Decision",
+};
+const defaultStageDescriptions = {
+  intake: "Collecting claims",
+  enrichment: "Verify records",
+  risk_scoring: "Rubric R1",
+  recommendation: "Policy memo",
+};
+
 const repairLabels = {
   date_needed: "Repair reported, date needed",
   not_repaired: "No repair reported",
   unknown: "Applicant is unsure",
 };
 
+const propertyLabels = {
+  premises: "Premises",
+  cooking_equipment: "Cooking methods and active equipment",
+  fire_controls: "Fire protection and coverage",
+  inspection_test: "Inspection and test findings",
+  exhaust_service: "Hood and duct service",
+  loss_history: "Fire-loss history",
+  loss_period: "Loss-history period",
+  post_repair_test: "Post-repair test",
+};
+
+const factorMeta = {
+  cooking: {
+    label: "Cooking Exposure",
+    categories: {
+      oven_reheat: "Oven / Reheat",
+      open_flame: "Open Flame",
+      frying_wok_solid_fuel: "Frying / Wok / Solid Fuel",
+    },
+    points: { oven_reheat: 0, open_flame: 2, frying_wok_solid_fuel: 4 },
+  },
+  suppression: {
+    label: "Suppression System",
+    categories: {
+      current: "Current",
+      inapplicable: "Inapplicable",
+      failed: "Failed",
+    },
+    points: { current: 0, inapplicable: 0, failed: 10 },
+  },
+  exhaust: {
+    label: "Exhaust & Hood",
+    categories: {
+      current: "Current",
+      inapplicable: "Inapplicable",
+      overdue_or_defective: "Overdue / Defective",
+    },
+    points: { current: 0, inapplicable: 0, overdue_or_defective: 3 },
+  },
+  losses: {
+    label: "Loss History",
+    categories: {
+      zero: "Zero Losses",
+      one: "One Loss",
+      two_or_more: "Two or More Losses",
+    },
+    points: { zero: 0, one: 1, two_or_more: 3 },
+  },
+};
+
+const samples = {
+  B12: {
+    date: "2026-11-11",
+    text:
+      "B12 — Juniper Oven Bakery, 12 Example Lane, Suite B.\n" +
+      "We bake bread in two electric deck ovens. We do not fry. Each oven has a high-temperature cutoff.\n" +
+      "Both temperature cutoffs passed a functional test on 2026-09-18. The contractor cleaned the oven hood and duct on 2026-10-05.\n" +
+      "We report no fire losses from 2023-11-01 through 2026-10-31.",
+  },
+  F24: {
+    date: "2026-11-11",
+    text:
+      "F24 — Copper Basket Takeaway, 24 Example Lane.\n" +
+      "We use two deep fryers on active line F2. The wet-chemical system covers both fryers. Its discharge interlock failed the test on 2026-10-03.\n" +
+      "The defect is still open and no repair has taken place. The 2026-10-15 invoice covers hood and duct cleaning only.\n" +
+      "We report no fire losses for the three years ending 2026-10-31.",
+  },
+  D17: {
+    date: "2026-11-11",
+    text:
+      "D17 — Maple Diner, 17 Example Lane. We grill and deep-fry on line F1.\n" +
+      "F1 has wet-chemical protection. The 2026-11-01 inspection recorded a failed actuation test.\n" +
+      "We replaced the actuator on 2026-11-10. Our hood and duct were cleaned on 2026-10-12.\n" +
+      "We report no fire losses during the three years ending 2026-10-31.",
+  },
+};
+
 let draft = null;
 let question = null;
 let currentFile = null;
+let lastReview = null;
 let busy = false;
+let reviewing = false;
+let typingBubble = null;
+let reviewStageTimer = null;
 
 function showStatus(id, text = "") {
   const element = find(id);
@@ -29,23 +130,179 @@ function showStatus(id, text = "") {
   element.hidden = !text;
 }
 
+function formatBytes(bytes) {
+  if (bytes < 1024) return `${bytes} B`;
+  if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`;
+  return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
+}
+
+function setStagePill(text, tone = "") {
+  const pill = find("stage-pill");
+  pill.textContent = text;
+  pill.className = tone ? `stage-pill ${tone}` : "stage-pill";
+}
+
+function updateStepper(state) {
+  for (const stage of stages) {
+    const step = document.querySelector(`[data-stage="${stage}"]`);
+    const desc = document.querySelector(`[data-stage-status="${stage}"]`);
+    const stageState = state[stage] ?? "idle";
+    step.classList.remove("is-active", "is-running", "is-complete", "is-failed");
+    if (stageState === "active") step.classList.add("is-active");
+    if (stageState === "running") step.classList.add("is-active", "is-running");
+    if (stageState === "complete") step.classList.add("is-complete");
+    if (stageState === "failed") step.classList.add("is-failed");
+
+    const indexEl = step.querySelector(".step-index");
+    if (stageState === "complete") indexEl.textContent = "✓";
+    else if (stageState === "failed") indexEl.textContent = "!";
+    else indexEl.textContent = String(stages.indexOf(stage) + 1);
+
+    desc.textContent = state.labels?.[stage] ?? defaultStageDescriptions[stage];
+  }
+}
+
+function syncPipelineIdleState() {
+  if (lastReview) {
+    applyReviewStepper(lastReview);
+    return;
+  }
+  const intakeReady = Boolean(draft && !question);
+  if (intakeReady) {
+    updateStepper({
+      intake: "complete",
+      enrichment: "active",
+      risk_scoring: "idle",
+      recommendation: "idle",
+      labels: {
+        intake: "Draft complete",
+        enrichment: "Ready to run",
+      },
+    });
+    setStagePill("Ready for review");
+  } else {
+    updateStepper({
+      intake: "active",
+      enrichment: "idle",
+      risk_scoring: "idle",
+      recommendation: "idle",
+      labels: {
+        intake: draft ? "Resolving details" : "Collecting claims",
+      },
+    });
+    setStagePill("Stage 1 · Intake");
+  }
+}
+
+function applyReviewStepper(review) {
+  if (review.failed_stage) {
+    const failIdx = stages.indexOf(review.failed_stage);
+    const state = { labels: {} };
+    stages.forEach((stage, idx) => {
+      if (idx < failIdx) {
+        state[stage] = "complete";
+        state.labels[stage] = "Completed";
+      } else if (idx === failIdx) {
+        state[stage] = "failed";
+        state.labels[stage] = "Escalated";
+      } else {
+        state[stage] = "idle";
+      }
+    });
+    updateStepper(state);
+    setStagePill(`Escalated · ${stageLabels[review.failed_stage]}`, "is-escalate");
+    return;
+  }
+
+  const verdict = parseVerdict(review);
+  updateStepper({
+    intake: "complete",
+    enrichment: "complete",
+    risk_scoring: "complete",
+    recommendation: "complete",
+    labels: {
+      intake: "Draft complete",
+      enrichment: review.premises_id ? `Site ${review.premises_id}` : "Verified",
+      risk_scoring: formatTotalsShort(review.assessment?.possible_totals),
+      recommendation: verdict.label,
+    },
+  });
+  const toneMap = {
+    approve: "is-done",
+    deny: "is-deny",
+    refer: "is-refer",
+    escalate: "is-escalate",
+  };
+  setStagePill(`Decision · ${verdict.label}`, toneMap[verdict.kind] ?? "");
+}
+
+function startReviewStageAnimation() {
+  let activeIdx = 1;
+  const labels = {
+    1: "Querying MCP evidence…",
+    2: "Scoring rubric R1…",
+    3: "Drafting & auditing memo…",
+  };
+  const renderStep = () => {
+    const state = { intake: "complete", labels: { intake: "Draft complete" } };
+    for (let i = 1; i < stages.length; i++) {
+      const stage = stages[i];
+      if (i < activeIdx) {
+        state[stage] = "complete";
+        state.labels[stage] = "Completed";
+      } else if (i === activeIdx) {
+        state[stage] = "running";
+        state.labels[stage] = labels[i];
+      } else {
+        state[stage] = "idle";
+      }
+    }
+    updateStepper(state);
+    setStagePill(`Stage ${activeIdx + 1} · ${stageLabels[stages[activeIdx]]}`);
+    find("decision-loading-subtitle").textContent = labels[activeIdx];
+  };
+  renderStep();
+  clearInterval(reviewStageTimer);
+  reviewStageTimer = setInterval(() => {
+    if (activeIdx < stages.length - 1) {
+      activeIdx += 1;
+      renderStep();
+    }
+  }, 4500);
+}
+
+function stopReviewStageAnimation() {
+  clearInterval(reviewStageTimer);
+  reviewStageTimer = null;
+}
+
 function refreshControls() {
   const hasInput = Boolean(message.value.trim() || currentFile);
   send.disabled = busy || !hasInput;
-  send.textContent = busy ? "Reading…" : "Send";
+  send.textContent = busy && !reviewing ? "Reading…" : "Send";
   message.readOnly = busy;
-  reset.disabled = busy || (transcript.children.length === 1 && !hasInput);
-  example.disabled = busy || Boolean(draft);
+  reset.disabled = busy || (transcript.children.length === 1 && !hasInput && !lastReview);
+  for (const button of exampleButtons) {
+    button.disabled = busy || Boolean(draft);
+  }
   attach.disabled = busy;
   remove.disabled = busy;
-  find("review").disabled = busy;
-  find("review-date").disabled = busy;
+  reviewButton.disabled = busy;
+  reviewDate.disabled = busy;
+  reviewSpinner.hidden = !reviewing;
+  reviewButtonLabel.textContent = reviewing
+    ? "Running pipeline…"
+    : lastReview
+      ? "Re-run underwriting review"
+      : "Run underwriting review";
+  find("agent-dot").classList.toggle("is-busy", busy);
 }
 
 function displayFile(file) {
   currentFile = file;
   find("attachment-chip").hidden = !file;
   find("selected-filename").textContent = file?.name ?? "";
+  find("selected-filesize").textContent = file ? formatBytes(file.size) : "";
   fileInput.value = "";
   refreshControls();
 }
@@ -75,7 +332,8 @@ function encodeFile(file) {
     reader.onload = () => {
       resolve({ name: file.name, base64: reader.result.split(",")[1] });
     };
-    reader.onerror = () => reject(new Error("The file could not be read. Reattach it and try again."));
+    reader.onerror = () =>
+      reject(new Error("The file could not be read. Reattach it and try again."));
     reader.readAsDataURL(file);
   });
 }
@@ -87,18 +345,23 @@ function addTurn(author, text, filename) {
   avatar.className = "avatar";
   avatar.setAttribute("aria-hidden", "true");
   avatar.textContent = author === "agent" ? "I" : "Y";
+
   const bubble = document.createElement("div");
   bubble.className = "message";
+  const meta = document.createElement("div");
+  meta.className = "message-meta";
   const title = document.createElement("h3");
-  title.textContent = author === "agent" ? "Intake agent" : "You";
-  bubble.append(title);
+  title.textContent = author === "agent" ? "Intake Agent" : "You";
+  meta.append(title);
+  bubble.append(meta);
+
   if (text) {
     const body = document.createElement("p");
     body.textContent = text;
     bubble.append(body);
   }
   if (filename) {
-    const note = document.createElement("p");
+    const note = document.createElement("span");
     note.className = "file-note";
     note.textContent = `Attachment · ${filename}`;
     bubble.append(note);
@@ -108,11 +371,45 @@ function addTurn(author, text, filename) {
   transcript.scrollTop = transcript.scrollHeight;
 }
 
+function showTypingIndicator() {
+  removeTypingIndicator();
+  const entry = document.createElement("article");
+  entry.className = "turn agent";
+  const avatar = document.createElement("div");
+  avatar.className = "avatar";
+  avatar.setAttribute("aria-hidden", "true");
+  avatar.textContent = "I";
+
+  const bubble = document.createElement("div");
+  bubble.className = "message";
+  const dots = document.createElement("div");
+  dots.className = "typing-dots";
+  dots.setAttribute("aria-label", "Intake agent is reading");
+  dots.append(document.createElement("span"), document.createElement("span"), document.createElement("span"));
+  bubble.append(dots);
+  entry.append(avatar, bubble);
+  typingBubble = entry;
+  transcript.append(entry);
+  transcript.scrollTop = transcript.scrollHeight;
+}
+
+function removeTypingIndicator() {
+  if (typingBubble) {
+    typingBubble.remove();
+    typingBubble = null;
+  }
+}
+
 function showField(field, claim, complete) {
-  const label = (value) => field === "repair" ? (repairLabels[value] ?? value) : value;
+  const label = (value) => (field === "repair" ? (repairLabels[value] ?? value) : value);
+  const row = find(`${field}-row`);
   const value = find(`${field}-value`);
   value.textContent = claim?.value ? label(claim.value) : "Awaiting answer";
   value.classList.toggle("pending", !complete);
+  if (row) {
+    row.classList.toggle("is-answered", Boolean(complete));
+    row.classList.toggle("is-conflict", Boolean(claim?.alternative));
+  }
   const alternative = find(`${field}-conflict`);
   alternative.hidden = !claim?.alternative;
   alternative.textContent = claim?.alternative
@@ -120,32 +417,33 @@ function showField(field, claim, complete) {
     : "";
 }
 
-const propertyLabels = {
-  premises: "Premises",
-  cooking_equipment: "Cooking methods and active equipment",
-  fire_controls: "Fire protection and coverage",
-  inspection_test: "Inspection and test findings",
-  exhaust_service: "Hood and duct service",
-  loss_history: "Fire-loss history",
-  loss_period: "Loss-history period",
-  post_repair_test: "Post-repair test",
-};
-
 function renderPropertyDetails(details, repair) {
   const rows = [];
   let answered = 0;
   for (const [key, label] of Object.entries(propertyLabels)) {
-    if (key === "post_repair_test" && !details[key] && (!repair || ["unknown", "not_repaired"].includes(repair))) continue;
+    if (
+      key === "post_repair_test" &&
+      !details[key] &&
+      (!repair || ["unknown", "not_repaired"].includes(repair))
+    ) {
+      continue;
+    }
     const claim = details[key];
     const row = document.createElement("div");
+    row.className = "field-row";
     const title = document.createElement("dt");
     const answer = document.createElement("dd");
     title.textContent = label;
     answer.textContent = claim?.value ?? "Awaiting answer";
-    if (claim?.value && !claim.alternative) answered++;
-    else answer.className = "pending";
+    if (claim?.value && !claim.alternative) {
+      answered++;
+      row.classList.add("is-answered");
+    } else {
+      answer.className = "pending";
+    }
     row.append(title, answer);
     if (claim?.alternative) {
+      row.classList.add("is-conflict");
       const conflict = document.createElement("dd");
       conflict.className = "conflict";
       conflict.textContent = `Needs confirmation · ${claim.alternative}`;
@@ -154,7 +452,7 @@ function renderPropertyDetails(details, repair) {
     rows.push(row);
   }
   find("property-fields").replaceChildren(...rows);
-  return {answered, total: rows.length};
+  return { answered, total: rows.length };
 }
 
 function renderDraft() {
@@ -164,21 +462,39 @@ function renderDraft() {
   );
   showField("restaurant", draft?.restaurant, nameComplete);
   showField("repair", draft?.repair, repairComplete);
+
   const incidents = draft?.incidents ?? [];
   const hasRepair = Boolean(draft?.repair.value);
   const showIncidents = incidents.length > 0;
   find("incident-value").textContent = incidents.join("\n") || "Awaiting answer";
   find("incident-row").hidden = !showIncidents;
+  find("incident-row").classList.toggle("is-answered", showIncidents);
   find("repair-row").hidden = !hasRepair;
+
   const property = renderPropertyDetails(draft?.property_details ?? {}, draft?.repair.value);
   const total = 1 + property.total + Number(showIncidents) + Number(hasRepair);
-  const answered = property.answered + Number(nameComplete) + Number(incidents.length > 0) + Number(repairComplete);
+  const answered =
+    property.answered +
+    Number(nameComplete) +
+    Number(incidents.length > 0) +
+    Number(repairComplete);
+
   find("progress-label").textContent = `${answered} of ${total} fields answered`;
   find("draft-progress").max = total;
   find("draft-progress").value = answered;
-  download.hidden = !draft || Boolean(question);
-  find("review-controls").hidden = download.hidden;
-  showStatus("review-result");
+
+  const ready = Boolean(draft && !question);
+  const badge = find("readiness-badge");
+  badge.textContent = lastReview ? "Reviewed" : ready ? "Ready" : "In progress";
+  badge.classList.toggle("is-ready", ready || Boolean(lastReview));
+
+  find("ledger-note").textContent = ready
+    ? "All intake questions resolved. Choose an as-of date and run the full underwriting pipeline."
+    : "Answer the intake questions to unlock underwriting review.";
+
+  download.hidden = !ready;
+  find("review-controls").hidden = !ready;
+  syncPipelineIdleState();
 }
 
 function noteDocument(filename) {
@@ -188,6 +504,313 @@ function noteDocument(filename) {
   find("sources").hidden = false;
 }
 
+/* Decision & Rubric Rendering */
+function parseVerdict(review) {
+  if (review.failed_stage) {
+    return {
+      kind: "escalate",
+      label: "HUMAN REVIEW REQUIRED",
+      title: `Escalated at ${stageLabels[review.failed_stage] ?? review.failed_stage}`,
+      headline: review.escalation ?? "The pipeline escalated this case for manual underwriting review.",
+    };
+  }
+  const memo = (review.memo ?? "").trim();
+  const firstLine = memo.split(/\r?\n/, 1)[0] ?? "";
+  const match = firstLine.match(/^(APPROVE|DENY|REFER)\b[:\s—–-]*(.*)$/i);
+  if (match) {
+    const code = match[1].toUpperCase();
+    const rest = match[2].trim();
+    const map = {
+      APPROVE: { kind: "approve", label: "APPROVE", title: "Approved for Coverage" },
+      DENY: { kind: "deny", label: "DENY", title: "Application Denied" },
+      REFER: { kind: "refer", label: "REFER", title: "Referred to Underwriter" },
+    };
+    return {
+      ...map[code],
+      headline: rest || firstLine,
+    };
+  }
+  return {
+    kind: "refer",
+    label: "REVIEW COMPLETE",
+    title: "Underwriting Recommendation",
+    headline: firstLine || "See the underwriting memo below.",
+  };
+}
+
+function formatTotalsShort(totals) {
+  if (!totals || !totals.length) return "Scored";
+  if (totals.length === 1) return `${totals[0]} pts`;
+  return `${Math.min(...totals)}–${Math.max(...totals)} pts`;
+}
+
+function formatPointsRange(points) {
+  if (!points || !points.length) return "0 pts";
+  const min = Math.min(...points);
+  const max = Math.max(...points);
+  if (min === max) return min === 0 ? "0 pts" : `+${min} pts`;
+  return `+${min}–${max} pts`;
+}
+
+function pointsSeverity(points) {
+  if (!points || !points.length) return "low";
+  const max = Math.max(...points);
+  if (max >= 10) return "high";
+  if (max > 0) return "medium";
+  return "low";
+}
+
+function appendInlineFormatted(parent, text) {
+  const parts = text.split(/(\*\*[^*]+\*\*)/g);
+  for (const part of parts) {
+    if (!part) continue;
+    if (part.startsWith("**") && part.endsWith("**") && part.length > 4) {
+      const strong = document.createElement("strong");
+      strong.textContent = part.slice(2, -2);
+      parent.append(strong);
+    } else {
+      parent.append(document.createTextNode(part));
+    }
+  }
+}
+
+function renderMemo(memoText) {
+  const container = find("memo-body");
+  container.replaceChildren();
+  if (!memoText || !memoText.trim()) {
+    const empty = document.createElement("p");
+    empty.className = "memo-empty";
+    empty.textContent = "No underwriting memo was produced because the case escalated before recommendation completion.";
+    container.append(empty);
+    return;
+  }
+
+  const lines = memoText.trim().split(/\r?\n/);
+  let currentList = null;
+
+  for (const rawLine of lines) {
+    const line = rawLine.trim();
+    if (!line) {
+      currentList = null;
+      continue;
+    }
+    const bulletMatch = line.match(/^[-*•]\s+(.*)$/);
+    if (bulletMatch) {
+      if (!currentList) {
+        currentList = document.createElement("ul");
+        container.append(currentList);
+      }
+      const li = document.createElement("li");
+      appendInlineFormatted(li, bulletMatch[1]);
+      currentList.append(li);
+    } else {
+      currentList = null;
+      const p = document.createElement("p");
+      appendInlineFormatted(p, line);
+      container.append(p);
+    }
+  }
+}
+
+function renderAssessment(assessment) {
+  const rubricPane = find("rubric-pane");
+  const decisionGrid = document.querySelector(".decision-grid");
+  const scorePanel = find("score-panel");
+
+  if (!assessment) {
+    rubricPane.hidden = true;
+    scorePanel.hidden = true;
+    decisionGrid.classList.add("is-single");
+    return;
+  }
+
+  rubricPane.hidden = false;
+  scorePanel.hidden = false;
+  decisionGrid.classList.remove("is-single");
+
+  const totals = assessment.possible_totals ?? [];
+  const minTotal = totals.length ? Math.min(...totals) : 0;
+  const maxTotal = totals.length ? Math.max(...totals) : 0;
+  find("score-value").textContent =
+    minTotal === maxTotal ? `${minTotal} pts` : `${minTotal}–${maxTotal} pts`;
+
+  const capEl = find("score-cap");
+  capEl.classList.remove("within-cap", "above-cap");
+  if (maxTotal <= 6) {
+    capEl.textContent = "Within policy cap (≤ 6 pts)";
+    capEl.classList.add("within-cap");
+  } else if (minTotal > 6) {
+    capEl.textContent = "Exceeds policy cap (≤ 6 pts)";
+    capEl.classList.add("above-cap");
+  } else {
+    capEl.textContent = "Spans policy cap (≤ 6 pts)";
+  }
+
+  const scenarios = assessment.findings?.scenarios ?? [];
+  const scenarioCount = find("scenario-count");
+  if (scenarios.length > 1) {
+    scenarioCount.textContent = `${scenarios.length} scenarios`;
+    scenarioCount.hidden = false;
+  } else {
+    scenarioCount.hidden = true;
+  }
+
+  const grid = find("factors-grid");
+  const cards = [];
+
+  for (const key of ["cooking", "suppression", "exhaust", "losses"]) {
+    const meta = factorMeta[key];
+    const finding = assessment.findings?.[key];
+    if (!finding) continue;
+
+    const pts = assessment.possible_points?.[key] ?? [];
+    const severity = pointsSeverity(pts);
+    const categories = [...new Set(scenarios.map((s) => s[key]).filter(Boolean))];
+
+    const card = document.createElement("div");
+    card.className = `factor-card${severity === "high" ? " is-high" : severity === "medium" ? " is-medium" : ""}`;
+
+    const top = document.createElement("div");
+    top.className = "factor-top";
+
+    const titleGroup = document.createElement("div");
+    titleGroup.className = "factor-title-group";
+    const nameEl = document.createElement("span");
+    nameEl.className = "factor-name";
+    nameEl.textContent = meta.label;
+    titleGroup.append(nameEl);
+
+    for (const cat of categories) {
+      const catEl = document.createElement("span");
+      catEl.className = "factor-category";
+      catEl.textContent = meta.categories[cat] ?? cat;
+      titleGroup.append(catEl);
+    }
+
+    const pill = document.createElement("span");
+    pill.className = `points-pill${severity === "high" ? " is-high" : severity === "medium" ? " is-medium" : ""}`;
+    pill.textContent = formatPointsRange(pts);
+
+    top.append(titleGroup, pill);
+    card.append(top);
+
+    const reasonEl = document.createElement("p");
+    reasonEl.className = "factor-reason";
+    reasonEl.textContent = finding.reason;
+    card.append(reasonEl);
+
+    if (finding.evidence_ids?.length) {
+      const evRow = document.createElement("div");
+      evRow.className = "evidence-list";
+      const evLabel = document.createElement("span");
+      evLabel.className = "evidence-label";
+      evLabel.textContent = "Evidence";
+      evRow.append(evLabel);
+      for (const id of finding.evidence_ids) {
+        const tag = document.createElement("span");
+        tag.className = "evidence-tag";
+        tag.textContent = id;
+        evRow.append(tag);
+      }
+      card.append(evRow);
+    }
+
+    if (finding.missing_evidence) {
+      const missing = document.createElement("div");
+      missing.className = "missing-evidence";
+      const strong = document.createElement("strong");
+      strong.textContent = "Missing evidence: ";
+      missing.append(strong, document.createTextNode(finding.missing_evidence));
+      card.append(missing);
+    }
+
+    cards.push(card);
+  }
+  grid.replaceChildren(...cards);
+
+  const scenariosBox = find("scenarios-box");
+  if (scenarios.length > 1) {
+    const rows = scenarios.map((scenario, index) => {
+      const total =
+        (factorMeta.cooking.points[scenario.cooking] ?? 0) +
+        (factorMeta.suppression.points[scenario.suppression] ?? 0) +
+        (factorMeta.exhaust.points[scenario.exhaust] ?? 0) +
+        (factorMeta.losses.points[scenario.losses] ?? 0);
+      const row = document.createElement("div");
+      row.className = "scenario-row";
+      const desc = document.createElement("span");
+      desc.textContent =
+        `#${index + 1}: ` +
+        `${factorMeta.cooking.categories[scenario.cooking] ?? scenario.cooking} · ` +
+        `Suppression ${factorMeta.suppression.categories[scenario.suppression] ?? scenario.suppression} · ` +
+        `Exhaust ${factorMeta.exhaust.categories[scenario.exhaust] ?? scenario.exhaust} · ` +
+        `${factorMeta.losses.categories[scenario.losses] ?? scenario.losses}`;
+      const score = document.createElement("strong");
+      score.textContent = `${total} pts`;
+      row.append(desc, score);
+      return row;
+    });
+    find("scenarios-list").replaceChildren(...rows);
+    scenariosBox.hidden = false;
+  } else {
+    scenariosBox.hidden = true;
+  }
+}
+
+function renderReview(review) {
+  lastReview = review;
+  const section = find("decision-section");
+  const loading = find("decision-loading");
+  const card = find("decision-card");
+  section.hidden = false;
+  loading.hidden = true;
+  card.hidden = false;
+
+  const verdict = parseVerdict(review);
+  const banner = find("decision-banner");
+  banner.className = `decision-banner verdict-${verdict.kind}`;
+  find("verdict-badge").textContent = verdict.label;
+  find("decision-heading").textContent = verdict.title;
+  find("decision-headline").textContent = verdict.headline;
+
+  const premisesPill = find("meta-premises");
+  if (review.premises_id) {
+    premisesPill.textContent = `Premises ${review.premises_id}`;
+    premisesPill.hidden = false;
+  } else {
+    premisesPill.hidden = true;
+  }
+  find("meta-date").textContent = `As of ${review.as_of}`;
+  const casePill = find("meta-case");
+  casePill.textContent = `Case ${String(review.case_id).slice(0, 8)}`;
+  casePill.title = review.case_id;
+
+  const escalationBanner = find("escalation-banner");
+  if (review.failed_stage || review.escalation) {
+    escalationBanner.hidden = false;
+    find("escalation-title").textContent = review.failed_stage
+      ? `Human review required at ${stageLabels[review.failed_stage] ?? review.failed_stage}`
+      : "Human review required";
+    find("escalation-body").textContent = review.escalation ?? "";
+  } else {
+    escalationBanner.hidden = true;
+  }
+
+  renderMemo(review.memo);
+  renderAssessment(review.assessment);
+  renderDraft();
+  applyReviewStepper(review);
+  section.scrollIntoView({ behavior: "smooth", block: "start" });
+}
+
+function clearReviewDisplay() {
+  lastReview = null;
+  find("decision-section").hidden = true;
+  find("decision-loading").hidden = true;
+  find("decision-card").hidden = true;
+}
+
+/* Events */
 form.addEventListener("submit", async (event) => {
   event.preventDefault();
   const text = message.value.trim();
@@ -197,6 +820,8 @@ form.addEventListener("submit", async (event) => {
   refreshControls();
   showStatus("error");
   showStatus("form-status", file ? "Reading your attachment…" : "Reading your message…");
+  addTurn("applicant", text, file?.name);
+  showTypingIndicator();
   let submitted = false;
   try {
     const attachment = file ? await encodeFile(file) : null;
@@ -207,13 +832,18 @@ form.addEventListener("submit", async (event) => {
     });
     const result = await response.json();
     if (!response.ok) throw new Error(result.error ?? "Intake is unavailable. Try again.");
-    addTurn("applicant", text, file?.name);
+    removeTypingIndicator();
     if (result.scope_notice) {
       addTurn("agent", result.scope_notice);
     } else {
       draft = result.draft;
       question = result.question;
-      addTurn("agent", result.question?.text ?? "Your draft is ready. Review the details and choose a review date to submit it.");
+      clearReviewDisplay();
+      addTurn(
+        "agent",
+        result.question?.text ??
+          "Your application draft is complete. Review the details on the right, pick an as-of date, and run the underwriting review."
+      );
       if (file) noteDocument(file.name);
       renderDraft();
       message.placeholder = question ? "Type your reply…" : "Add or correct a detail…";
@@ -222,17 +852,32 @@ form.addEventListener("submit", async (event) => {
     displayFile(null);
     submitted = true;
   } catch (error) {
-    showStatus("error", error instanceof TypeError ? "Could not reach intake. Try again." : error.message);
+    removeTypingIndicator();
+    // Remove the optimistic applicant bubble if the request failed
+    if (transcript.lastElementChild?.classList.contains("applicant")) {
+      transcript.lastElementChild.remove();
+    }
+    showStatus(
+      "error",
+      error instanceof TypeError ? "Could not reach intake. Try again." : error.message
+    );
   } finally {
     busy = false;
     refreshControls();
     showStatus("form-status");
     if (!submitted || download.hidden) message.focus();
-    else download.focus();
+    else reviewButton.focus();
   }
 });
 
 message.addEventListener("input", refreshControls);
+message.addEventListener("keydown", (event) => {
+  if ((event.metaKey || event.ctrlKey) && event.key === "Enter" && !send.disabled) {
+    event.preventDefault();
+    form.requestSubmit();
+  }
+});
+
 attach.addEventListener("click", () => fileInput.click());
 fileInput.addEventListener("change", () => chooseFile(fileInput.files));
 remove.addEventListener("click", () => {
@@ -240,35 +885,53 @@ remove.addEventListener("click", () => {
   showStatus("error");
   attach.focus();
 });
-example.addEventListener("click", () => {
-  message.value = "I own Maple Diner. We had our fryer suppression system repaired.";
-  refreshControls();
-  message.focus();
-});
+
+for (const button of exampleButtons) {
+  button.addEventListener("click", () => {
+    const sample = samples[button.dataset.example];
+    if (!sample) return;
+    message.value = sample.text;
+    if (sample.date) reviewDate.value = sample.date;
+    refreshControls();
+    message.focus();
+  });
+}
+
 reset.addEventListener("click", () => {
   draft = null;
   question = null;
+  clearReviewDisplay();
+  stopReviewStageAnimation();
   transcript.replaceChildren(introduction.cloneNode(true));
   find("document-list").replaceChildren();
   find("sources").hidden = true;
   message.value = "";
-  message.placeholder = "Type your application details…";
+  message.placeholder =
+    "Describe the premises, cooking equipment, fire controls, inspections, and loss history…";
   showStatus("error");
   displayFile(null);
   renderDraft();
   message.focus();
 });
-const reviewDate = find("review-date");
+
 const today = new Date();
 today.setMinutes(today.getMinutes() - today.getTimezoneOffset());
 reviewDate.value = today.toISOString().slice(0, 10);
-reviewDate.addEventListener("change", () => showStatus("review-result"));
-find("review").addEventListener("click", async () => {
+
+reviewButton.addEventListener("click", async () => {
   if (busy || !draft || question || !reviewDate.reportValidity()) return;
   busy = true;
+  reviewing = true;
   refreshControls();
   showStatus("error");
-  showStatus("review-result", "Reviewing evidence and preparing a recommendation…");
+
+  const section = find("decision-section");
+  section.hidden = false;
+  find("decision-loading").hidden = false;
+  find("decision-card").hidden = true;
+  section.scrollIntoView({ behavior: "smooth", block: "nearest" });
+  startReviewStageAnimation();
+
   try {
     const response = await fetch("/api/review", {
       method: "POST",
@@ -277,18 +940,35 @@ find("review").addEventListener("click", async () => {
     });
     const result = await response.json();
     if (!response.ok) throw new Error(result.error ?? "Review is unavailable.");
-    const outcome = result.failed_stage
-      ? `Human review required at ${result.failed_stage}. ${result.escalation}`
-      : result.memo;
-    showStatus("review-result", `Case ${result.case_id} · ${result.as_of}\n${outcome}`);
+    stopReviewStageAnimation();
+    renderReview(result);
   } catch (error) {
-    showStatus("review-result");
-    showStatus("error", error.message);
+    stopReviewStageAnimation();
+    find("decision-loading").hidden = true;
+    if (lastReview) {
+      find("decision-card").hidden = false;
+    } else {
+      section.hidden = true;
+    }
+    showStatus("error", error instanceof TypeError ? "Could not reach review endpoint." : error.message);
+    syncPipelineIdleState();
   } finally {
     busy = false;
+    reviewing = false;
     refreshControls();
   }
 });
+
+function downloadJson(filename, data) {
+  const blob = new Blob([JSON.stringify(data, null, 2) + "\n"], { type: "application/json" });
+  const url = URL.createObjectURL(blob);
+  const link = document.createElement("a");
+  link.href = url;
+  link.download = filename;
+  link.click();
+  setTimeout(() => URL.revokeObjectURL(url), 1000);
+}
+
 download.addEventListener("click", () => {
   if (!draft || download.hidden) return;
   const repair = draft.repair.value;
@@ -296,20 +976,39 @@ download.addEventListener("click", () => {
   const application = {
     restaurant: draft.restaurant.value,
     incidents: draft.incidents,
-    property_details: Object.fromEntries(Object.entries(draft.property_details).map(([key, claim]) => [key, claim.value])),
+    property_details: Object.fromEntries(
+      Object.entries(draft.property_details).map(([key, claim]) => [key, claim.value])
+    ),
   };
   if (repair) {
     application.repair_status = reportedRepair ? "reported" : repair;
     application.reported_repair = reportedRepair;
   }
-  const blob = new Blob([JSON.stringify(application, null, 2) + "\n"], { type: "application/json" });
-  const url = URL.createObjectURL(blob);
-  const link = document.createElement("a");
-  link.href = url;
-  link.download = "intake-draft.json";
-  link.click();
-  setTimeout(() => URL.revokeObjectURL(url), 1000);
+  downloadJson("intake-draft.json", application);
 });
+
+find("download-review").addEventListener("click", () => {
+  if (!lastReview) return;
+  const suffix = lastReview.premises_id ? `-${lastReview.premises_id.toLowerCase()}` : "";
+  downloadJson(`underwriting-decision${suffix}.json`, lastReview);
+});
+
+find("copy-memo").addEventListener("click", async () => {
+  if (!lastReview) return;
+  const button = find("copy-memo");
+  const text = lastReview.memo || lastReview.escalation || "";
+  if (!text) return;
+  try {
+    await navigator.clipboard.writeText(text);
+    button.textContent = "Copied";
+    setTimeout(() => {
+      button.textContent = "Copy memo";
+    }, 1800);
+  } catch {
+    showStatus("error", "Clipboard access is unavailable in this browser.");
+  }
+});
+
 composer.addEventListener("dragover", (event) => {
   if (!event.dataTransfer.types.includes("Files")) return;
   event.preventDefault();

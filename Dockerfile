@@ -13,4 +13,5 @@ COPY mock_apis mock_apis
 COPY view view
 COPY examples/risk_scoring examples/risk_scoring
 USER 10001:10001
-CMD ["python", "-m", "src.views.web", "--host", "0.0.0.0"]
+EXPOSE 48763
+CMD ["sh", "-c", "python -m mock_apis & exec python -m src.views.web --host 0.0.0.0"]
