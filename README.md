@@ -2,6 +2,12 @@
 
 Intake captures a restaurant owner’s claims. Enrichment checks them against dated inspection, contractor, and carrier records. The pipeline scores the retrieved evidence using rubric R1 and submits the assessment and source records for a P1 recommendation.
 
+## Architecture
+
+![Underwriting agent architecture](docs/architecture.svg)
+
+The pipeline controller passes each application through four agents. Intake collects the applicant's claims. Enrichment checks them against records from the mock servers over MCP. Risk scoring uses a tool to open the records it needs before scoring, and recommendation drafts and reviews the decision. If any stage fails, the case stops for human review. See the [architecture notes](docs/architecture.md) for details.
+
 Use Python 3.12 and uv. Set `OPENROUTER_API_KEY` in `.env` for the web workspace and live agent commands.
 
 ## Run with Docker Compose
@@ -34,6 +40,8 @@ For text applications, start the local evidence service with `uv run --locked py
 uv run --locked --env-file .env python -m src.views.review --as-of 2026-11-11 \
   examples/uploads/B12-oven-bakery.txt examples/uploads/F24-takeaway.txt examples/uploads/D17-diner.txt
 ```
+
+Override loop limits for one run with `--max-retries`, `--max-research-turns`, `--max-research-tool-calls`, `--max-scoring-turns`, or `--max-recommendation-rounds`. For example, append `--max-retries 3` to the batch command for up to three retries after the initial attempt. Use `0` to disable retries. The web server accepts the same flags at startup. Each standalone agent lists its applicable flags and defaults in `--help`.
 
 The command emits one JSON object per file with its case ID, assessment and recommendation. A failed stage records an escalation reason, and the batch continues. The exit status is 1 if a file failed or a stage escalated. A completed policy referral is a successful review. Search Phoenix for the review span's `case.id` to inspect the handoffs.
 

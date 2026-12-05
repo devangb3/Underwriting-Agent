@@ -59,7 +59,11 @@ def test_loss_runs_include_both_carriers() -> None:
     assert {row["id"] for row in evidence.records} == {"DL7", "L08"}
 
 
-@pytest.mark.parametrize("start,end", [(END, START), (START, date(2027, 1, 1))])
+@pytest.mark.parametrize(
+    "start,end",
+    [(END, START), (START, date(2027, 1, 1))],
+    ids=["reversed-window", "overlong-window"],
+)
 def test_invalid_coverage_window(start: date, end: date) -> None:
     with pytest.raises(records.InvalidLossPeriod):
         records.loss_runs("D17", "INS-D17", DAY, start, end)
@@ -79,3 +83,27 @@ def test_unknown_premises(source: str) -> None:
             records.service_records("unknown", DAY)
         else:
             records.inspections("unknown", DAY)
+
+
+def test_compose_host_is_allowed_on_configured_port():
+    from mock_apis.server import create_server
+
+    security = create_server(port=49999, host="evidence").settings.transport_security
+
+    assert security and security.allowed_hosts == ["evidence:49999"]
+
+
+def test_client_requires_structured_evidence(monkeypatch):
+    from unittest.mock import Mock
+
+    from mcp.types import CallToolResult
+
+    from src.providers.evidence_mcp import EvidenceClient, EvidenceClientError
+
+    client = EvidenceClient("http://localhost", Mock(), Mock())
+    monkeypatch.setattr(
+        client, "_request", Mock(return_value=CallToolResult(content=[]))
+    )
+
+    with pytest.raises(EvidenceClientError, match="no structured evidence"):
+        client.call("list_premises", {})

@@ -3,106 +3,219 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>Application intake | Fire underwriting</title>
+  <title>Kitchen fire underwriting</title>
   <link rel="stylesheet" href="/styles.css">
   <script src="/intake.js" defer></script>
 </head>
 <body>
   <header class="topbar">
-    <div class="topbar-inner">
-      <div class="brand">
-        <span class="brand-mark" aria-hidden="true"><i></i></span>
-        <span>Fire underwriting</span>
+    <div class="brand">
+      <svg class="brand-mark" width="26" height="26" viewBox="0 0 26 26" aria-hidden="true">
+        <rect x="3" y="1" width="20" height="24" rx="3" fill="#F2C12E"/>
+        <circle cx="13" cy="6" r="2.4" fill="#20262A"/>
+        <path d="M13 11.5c2 2.3 3.2 4 3.2 5.8a3.2 3.2 0 0 1-6.4 0c0-1.8 1.2-3.5 3.2-5.8z" fill="#20262A"/>
+      </svg>
+      <div>
+        <p class="brand-title">Kitchen fire underwriting</p>
+        <p class="brand-sub">Policy P1, rubric R1</p>
       </div>
-      <button type="button" class="text-button" id="reset" disabled>Start over</button>
     </div>
+
+    <ol class="track" id="pipeline-stepper" aria-label="Review progress">
+      <li class="step is-active" data-stage="intake">
+        <span class="step-index" aria-hidden="true">1</span>
+        <span class="step-name">Intake</span>
+        <span class="step-desc" data-stage-status="intake">Collecting claims</span>
+      </li>
+      <li class="step" data-stage="enrichment">
+        <span class="step-index" aria-hidden="true">2</span>
+        <span class="step-name">Records check</span>
+        <span class="step-desc" data-stage-status="enrichment">Verify records</span>
+      </li>
+      <li class="step" data-stage="risk_scoring">
+        <span class="step-index" aria-hidden="true">3</span>
+        <span class="step-name">Risk score</span>
+        <span class="step-desc" data-stage-status="risk_scoring">Rubric R1</span>
+      </li>
+      <li class="step" data-stage="recommendation">
+        <span class="step-index" aria-hidden="true">4</span>
+        <span class="step-name">Decision</span>
+        <span class="step-desc" data-stage-status="recommendation">Policy memo</span>
+      </li>
+    </ol>
+
+    <p class="visually-hidden" id="stage-pill" role="status">Intake</p>
+    <button type="button" class="text-button" id="reset" disabled>Start over</button>
   </header>
 
   <main>
-    <header class="page-heading">
-      <p class="context">Restaurant fire coverage</p>
-      <h1>Application intake</h1>
-      <p>Describe your restaurant or upload a document. We’ll ask for any details we still need.</p>
-    </header>
-
     <div class="workspace">
-      <section class="conversation" aria-labelledby="conversation-title">
-        <header class="conversation-header">
-          <h2 id="conversation-title">Conversation</h2>
-          <button type="button" class="text-button example" id="example">Use an example</button>
+      <section class="interview" aria-labelledby="conversation-title">
+        <header class="interview-header">
+          <div>
+            <h1 id="conversation-title"><span class="live-dot" id="agent-dot" aria-hidden="true"></span>Intake interview</h1>
+            <p class="interview-sub">Describe the restaurant, or attach an inspection report, invoice, or application.</p>
+          </div>
+          <div class="samples" id="example-picker" role="group" aria-labelledby="samples-label">
+            <span id="samples-label">Try a sample:</span>
+            <button type="button" class="sample" data-example="B12">Bakery B12</button>
+            <button type="button" class="sample" data-example="F24">Takeaway F24</button>
+            <button type="button" class="sample" data-example="D17">Diner D17</button>
+          </div>
         </header>
+
         <div class="transcript" id="transcript" role="log" aria-label="Intake messages">
           <article class="turn agent">
-            <div class="avatar" aria-hidden="true">I</div>
-            <div class="message">
-              <h3>Intake agent</h3>
-              <p>Share your application details or attach a document to begin.</p>
-            </div>
+            <h2 class="turn-author">Intake agent</h2>
+            <p>Tell me about the restaurant, or attach a document. I’ll pull out the claims and ask only for what’s still missing.</p>
           </article>
         </div>
 
-        <form id="intake-form">
+        <form id="intake-form" class="composer-form">
           <div class="composer">
             <label class="visually-hidden" for="message">Your message</label>
-            <textarea id="message" maxlength="10000" rows="3" placeholder="Type your application details…"></textarea>
+            <textarea id="message" maxlength="10000" rows="3" placeholder="Premises, cooking equipment, fire controls, inspections, loss history…"></textarea>
             <div class="attachment-chip" id="attachment-chip" hidden>
               <span id="selected-filename"></span>
+              <span id="selected-filesize" class="chip-size"></span>
               <button type="button" class="remove" id="remove-file" aria-label="Remove attached file">×</button>
             </div>
             <div class="composer-actions">
               <input type="file" id="attachment" class="visually-hidden" tabindex="-1" accept=".pdf,.png,.jpg,.jpeg,.webp,.txt">
-              <button type="button" class="attach-button" id="attach-button">
-                <span class="plus" aria-hidden="true">+</span> Attach file
+              <button type="button" class="text-button" id="attach-button">
+                <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                  <path d="M21.44 11.05l-9.19 9.19a6 6 0 0 1-8.49-8.49l9.19-9.19a4 4 0 0 1 5.66 5.66l-9.2 9.19a2 2 0 0 1-2.83-2.83l8.49-8.48"/>
+                </svg>
+                Attach file
               </button>
+              <span class="hint">PDF or image up to 6 MB, text up to 64 KB. Drop a file here, or press ⌘ Enter to send.</span>
               <button type="submit" class="primary-button" id="send" disabled>Send</button>
             </div>
           </div>
-          <p id="form-status" role="status" hidden></p>
-          <p id="error" role="alert" hidden></p>
-          <p class="file-hint">PDF, PNG, JPG, WebP up to 6 MB. TXT up to 64 KB.</p>
+          <p id="form-status" class="status-line" role="status" hidden></p>
+          <p id="error" class="error-line" role="alert" hidden></p>
         </form>
       </section>
 
-      <aside class="ledger" aria-labelledby="ledger-title">
-        <div class="ledger-summary">
-          <h2 id="ledger-title">Application draft</h2>
-          <p id="progress-label">0 of 8 fields answered</p>
-          <progress id="draft-progress" value="0" max="7" aria-labelledby="progress-label"></progress>
+      <aside class="tag" aria-labelledby="ledger-title">
+        <div class="tag-head">
+          <span class="tag-hole" aria-hidden="true"></span>
+          <div class="tag-title">
+            <h2 id="ledger-title">Application draft</h2>
+            <span class="readiness" id="readiness-badge">In progress</span>
+          </div>
+          <p id="progress-label" class="progress-label">0 of 8 fields answered</p>
+          <progress id="draft-progress" class="visually-hidden" value="0" max="8" aria-labelledby="progress-label"></progress>
+          <div class="punches" id="punches" aria-hidden="true"></div>
         </div>
-        <dl class="fields">
-          <div>
-            <dt>Restaurant name</dt>
-            <dd id="restaurant-value" class="pending">Awaiting answer</dd>
-            <dd id="restaurant-conflict" class="conflict" hidden></dd>
-          </div>
-          <div id="incident-row">
-            <dt>Reported incidents</dt>
-            <dd id="incident-value">Awaiting answer</dd>
-          </div>
-          <div id="repair-row" hidden>
-            <dt>Fryer suppression repair</dt>
-            <dd id="repair-value" class="pending">Awaiting answer</dd>
-            <dd id="repair-conflict" class="conflict" hidden></dd>
-          </div>
-        </dl>
-        <dl class="fields" id="property-fields" aria-label="Property details"></dl>
-        <section class="sources" id="sources" aria-labelledby="sources-title" hidden>
-          <h3 id="sources-title">Attachments read</h3>
-          <ul id="document-list"></ul>
-        </section>
-        <div class="ledger-footer">
-          <p>Review these applicant claims before sharing the draft.</p>
-          <div id="review-controls" hidden>
-            <label for="review-date">Review as of</label>
+
+        <div class="tag-body">
+          <dl class="fields">
+            <div class="field-row" id="restaurant-row">
+              <dt>Restaurant name</dt>
+              <dd id="restaurant-value" class="pending">Awaiting answer</dd>
+              <dd id="restaurant-conflict" class="conflict" hidden></dd>
+            </div>
+            <div class="field-row" id="incident-row" hidden>
+              <dt>Reported incidents</dt>
+              <dd id="incident-value">Awaiting answer</dd>
+            </div>
+            <div class="field-row" id="repair-row" hidden>
+              <dt>Suppression repair</dt>
+              <dd id="repair-value" class="pending">Awaiting answer</dd>
+              <dd id="repair-conflict" class="conflict" hidden></dd>
+            </div>
+          </dl>
+
+          <dl class="fields" id="property-fields" aria-label="Property details"></dl>
+
+          <section class="sources" id="sources" aria-labelledby="sources-title" hidden>
+            <h3 id="sources-title">Attachments read</h3>
+            <ul id="document-list"></ul>
+          </section>
+        </div>
+
+        <div class="tag-foot">
+          <p class="ledger-note" id="ledger-note">Answer the intake questions to unlock the review.</p>
+          <div class="review-box" id="review-controls" hidden>
+            <label for="review-date">Review records as of</label>
             <input id="review-date" type="date" required>
-            <button type="button" class="primary-button" id="review">Submit for review</button>
+            <button type="button" class="primary-button review-submit" id="review">
+              <span class="spinner" id="review-spinner" aria-hidden="true" hidden></span>
+              <span id="review-button-label">Run review</span>
+            </button>
           </div>
-          <p id="review-result" role="status" hidden></p>
-          <button type="button" class="download-button" id="download" hidden>Download draft</button>
+          <button type="button" class="text-button download-button" id="download" hidden>Download draft as JSON</button>
         </div>
       </aside>
     </div>
-    <footer>Local demo. Messages and files you send are processed by OpenRouter.</footer>
+
+    <section class="decision-section" id="decision-section" aria-labelledby="decision-heading" hidden>
+      <div class="decision-loading" id="decision-loading" hidden>
+        <div class="loading-bar" aria-hidden="true"><span></span></div>
+        <h2 id="decision-loading-title">Running the review</h2>
+        <p id="decision-loading-subtitle">Checking premises records, scoring rubric R1, and applying policy P1.</p>
+      </div>
+
+      <article class="decision" id="decision-card" hidden>
+        <header class="decision-banner" id="decision-banner">
+          <div class="verdict">
+            <p class="verdict-word" id="verdict-badge">Decision</p>
+            <h2 id="decision-heading">Underwriting decision</h2>
+            <p class="decision-headline" id="decision-headline"></p>
+            <p class="case-meta">
+              <span id="meta-premises" hidden></span>
+              <span id="meta-date"></span>
+              <span id="meta-case"></span>
+            </p>
+          </div>
+
+          <div class="score-panel" id="score-panel" hidden>
+            <p class="score-label">Rubric R1 score</p>
+            <p class="score-value" id="score-value">0</p>
+            <div class="meter" id="score-meter" aria-hidden="true">
+              <span class="meter-range" id="meter-range"></span>
+              <span class="meter-cap"></span>
+            </div>
+            <div class="meter-scale" aria-hidden="true"><span>0</span><span class="cap-tick">cap 6</span><span>20</span></div>
+            <p class="score-cap" id="score-cap">Policy cap is 6 points</p>
+          </div>
+        </header>
+
+        <div class="escalation" id="escalation-banner" role="alert" hidden>
+          <h3 id="escalation-title">Needs an underwriter</h3>
+          <p id="escalation-body"></p>
+        </div>
+
+        <div class="decision-grid">
+          <section class="memo-pane" aria-labelledby="memo-title">
+            <div class="pane-header">
+              <h3 id="memo-title">Underwriting memo</h3>
+              <div class="pane-actions">
+                <button type="button" class="text-button" id="copy-memo">Copy memo</button>
+                <button type="button" class="text-button" id="download-review">Download JSON</button>
+              </div>
+            </div>
+            <div class="memo-body" id="memo-body"></div>
+          </section>
+
+          <section class="rubric-pane" id="rubric-pane" aria-labelledby="rubric-title" hidden>
+            <div class="pane-header">
+              <h3 id="rubric-title">How the score was built</h3>
+              <span class="scenario-count" id="scenario-count" hidden></span>
+            </div>
+            <div class="factors" id="factors-grid"></div>
+            <div class="scenarios" id="scenarios-box" hidden>
+              <h4>Possible scenarios</h4>
+              <p class="scenarios-note">Some evidence was missing or unverified, so each reading was scored.</p>
+              <div class="scenarios-list" id="scenarios-list"></div>
+            </div>
+          </section>
+        </div>
+      </article>
+    </section>
+
+    <footer class="page-footer">Runs locally. Messages and attachments are sent to OpenRouter for processing.</footer>
   </main>
 </body>
 </html>

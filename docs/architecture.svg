@@ -1,0 +1,120 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1320" height="560" viewBox="0 0 1320 560" font-family="Helvetica, Arial, sans-serif">
+  <defs>
+    <marker id="arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="8" markerHeight="8" orient="auto-start-reverse">
+      <path d="M0,0 L10,5 L0,10 z" fill="#334155"/>
+    </marker>
+    <marker id="arrow-red" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="8" markerHeight="8" orient="auto-start-reverse">
+      <path d="M0,0 L10,5 L0,10 z" fill="#b91c1c"/>
+    </marker>
+    <style>
+      .title { font-size: 24px; font-weight: 700; fill: #0f172a; }
+      .h { font-size: 17px; font-weight: 700; fill: #0f172a; }
+      .t { font-size: 13px; fill: #475569; }
+      .label { font-size: 12px; font-weight: 600; fill: #475569; }
+      .red { font-size: 12px; font-weight: 600; fill: #b91c1c; }
+      .flow { stroke: #334155; stroke-width: 2; fill: none; marker-end: url(#arrow); }
+      .esc { stroke: #b91c1c; stroke-width: 1.5; stroke-dasharray: 6 4; fill: none; }
+    </style>
+  </defs>
+
+  <rect width="1320" height="560" fill="#ffffff"/>
+  <text x="30" y="44" class="title">Underwriting Agent — Architecture</text>
+
+  <!-- Entry points -->
+  <circle cx="100" cy="86" r="10" fill="none" stroke="#334155" stroke-width="2"/>
+  <line x1="100" y1="96" x2="100" y2="118" stroke="#334155" stroke-width="2"/>
+  <line x1="86" y1="105" x2="114" y2="105" stroke="#334155" stroke-width="2"/>
+  <line x1="100" y1="118" x2="89" y2="134" stroke="#334155" stroke-width="2"/>
+  <line x1="100" y1="118" x2="111" y2="134" stroke="#334155" stroke-width="2"/>
+  <text x="100" y="152" text-anchor="middle" class="label">Applicant</text>
+
+  <rect x="30" y="168" width="140" height="68" rx="10" fill="#eff6ff" stroke="#3b82f6" stroke-width="1.5"/>
+  <text x="100" y="196" text-anchor="middle" class="h">Web UI</text>
+  <text x="100" y="218" text-anchor="middle" class="t">PDF / image / text</text>
+
+  <rect x="30" y="274" width="140" height="62" rx="10" fill="#eff6ff" stroke="#3b82f6" stroke-width="1.5"/>
+  <text x="100" y="302" text-anchor="middle" class="h">CLI</text>
+  <text x="100" y="322" text-anchor="middle" class="t">text files</text>
+
+  <!-- Pipeline frame -->
+  <rect x="285" y="75" width="830" height="275" rx="14" fill="#f8fafc" stroke="#94a3b8" stroke-width="1.5" stroke-dasharray="8 5"/>
+  <text x="305" y="98" class="label">PIPELINE CONTROLLER</text>
+
+  <!-- Stages -->
+  <rect x="305" y="120" width="170" height="130" rx="10" fill="#ecfdf5" stroke="#10b981" stroke-width="1.5"/>
+  <text x="390" y="160" text-anchor="middle" class="h">Intake Agent</text>
+  <text x="390" y="188" text-anchor="middle" class="t">Extracts claims,</text>
+  <text x="390" y="206" text-anchor="middle" class="t">asks follow-ups</text>
+
+  <rect x="505" y="120" width="170" height="130" rx="10" fill="#ecfdf5" stroke="#10b981" stroke-width="1.5"/>
+  <text x="590" y="160" text-anchor="middle" class="h">Enrichment Agent</text>
+  <text x="590" y="188" text-anchor="middle" class="t">Checks claims</text>
+  <text x="590" y="206" text-anchor="middle" class="t">against records</text>
+
+  <rect x="705" y="120" width="170" height="130" rx="10" fill="#ecfdf5" stroke="#10b981" stroke-width="1.5"/>
+  <text x="790" y="150" text-anchor="middle" class="h">Risk Scoring</text>
+  <rect x="716" y="168" width="60" height="34" rx="6" fill="#ffffff" stroke="#10b981"/>
+  <text x="746" y="190" text-anchor="middle" class="label">LLM</text>
+  <rect x="792" y="168" width="72" height="34" rx="6" fill="#ffffff" stroke="#10b981"/>
+  <text x="828" y="190" text-anchor="middle" class="label">Records</text>
+  <path d="M776,180 L790,180" stroke="#334155" stroke-width="1.5" marker-end="url(#arrow)"/>
+  <path d="M828,202 C828,228 746,228 746,206" stroke="#334155" stroke-width="1.5" fill="none" marker-end="url(#arrow)"/>
+  <text x="790" y="240" text-anchor="middle" class="t">get_records</text>
+
+  <rect x="905" y="120" width="190" height="130" rx="10" fill="#ecfdf5" stroke="#10b981" stroke-width="1.5"/>
+  <text x="1000" y="150" text-anchor="middle" class="h">Recommendation</text>
+  <rect x="918" y="168" width="78" height="34" rx="6" fill="#ffffff" stroke="#10b981"/>
+  <text x="957" y="190" text-anchor="middle" class="label">Optimizer</text>
+  <rect x="1006" y="168" width="78" height="34" rx="6" fill="#ffffff" stroke="#10b981"/>
+  <text x="1045" y="190" text-anchor="middle" class="label">Evaluator</text>
+  <path d="M996,180 L1004,180" stroke="#334155" stroke-width="1.5" marker-end="url(#arrow)"/>
+  <path d="M1045,202 C1045,228 957,228 957,206" stroke="#334155" stroke-width="1.5" fill="none" marker-end="url(#arrow)"/>
+  <text x="1000" y="240" text-anchor="middle" class="t">feedback</text>
+
+  <!-- Flow -->
+  <path d="M305,178 L172,178" stroke="#334155" stroke-width="1.5" stroke-dasharray="5 4" fill="none" marker-end="url(#arrow)"/>
+  <text x="228" y="169" text-anchor="middle" class="label">questions</text>
+  <path d="M170,216 L303,216" class="flow"/>
+  <text x="228" y="207" text-anchor="middle" class="label">submit / answers</text>
+  <path d="M170,305 L242,305 Q252,305 252,295 L252,250 Q252,240 262,240 L303,240" class="flow"/>
+  <path d="M475,185 L503,185" class="flow"/>
+  <path d="M675,185 L703,185" class="flow"/>
+  <path d="M875,185 L903,185" class="flow"/>
+  <path d="M1095,160 L1143,140" class="flow"/>
+  <path d="M1095,230 L1143,265" stroke="#b91c1c" stroke-width="2" fill="none" marker-end="url(#arrow-red)"/>
+
+  <!-- Outcomes -->
+  <rect x="1145" y="105" width="150" height="70" rx="10" fill="#f0fdf4" stroke="#16a34a" stroke-width="2"/>
+  <text x="1220" y="146" text-anchor="middle" class="h">Decision</text>
+
+  <rect x="1145" y="235" width="150" height="80" rx="10" fill="#fef2f2" stroke="#b91c1c" stroke-width="2"/>
+  <text x="1220" y="270" text-anchor="middle" class="h">Stop</text>
+  <text x="1220" y="292" text-anchor="middle" class="t">human review</text>
+
+  <!-- Escalation -->
+  <path d="M390,250 L390,325" class="esc"/>
+  <path d="M790,250 L790,325" class="esc"/>
+  <path d="M1000,250 L1000,325" class="esc"/>
+  <path d="M390,325 L1125,325 L1143,305" class="esc" marker-end="url(#arrow-red)"/>
+  <text x="820" y="343" class="red">any stage fails</text>
+
+  <!-- MCP -->
+  <rect x="520" y="390" width="140" height="50" rx="10" fill="#fff7ed" stroke="#f97316" stroke-width="1.5"/>
+  <text x="590" y="421" text-anchor="middle" class="h">MCP Client</text>
+  <path d="M575,252 L575,387" class="flow"/>
+  <path d="M605,387 L605,252" class="flow"/>
+  <text x="613" y="300" class="label">MCP</text>
+
+  <rect x="490" y="475" width="200" height="60" rx="10" fill="#fff7ed" stroke="#f97316" stroke-width="1.5"/>
+  <text x="590" y="502" text-anchor="middle" class="h">Mock Servers</text>
+  <text x="590" y="522" text-anchor="middle" class="t">inspections · services · losses</text>
+  <path d="M575,442 L575,472" class="flow"/>
+  <path d="M605,472 L605,442" class="flow"/>
+
+  <!-- Shared services -->
+  <rect x="800" y="400" width="200" height="60" rx="10" fill="#f5f3ff" stroke="#8b5cf6" stroke-width="1.5"/>
+  <text x="900" y="436" text-anchor="middle" class="h">OpenRouter LLMs</text>
+  <rect x="1020" y="400" width="200" height="60" rx="10" fill="#f5f3ff" stroke="#8b5cf6" stroke-width="1.5"/>
+  <text x="1120" y="436" text-anchor="middle" class="h">Phoenix Tracing</text>
+  <text x="1010" y="485" text-anchor="middle" class="label">used by every agent</text>
+</svg>

@@ -40,5 +40,9 @@ class ToolTurn(BaseModel):
 
 class ToolModel(Protocol):
     def tool_turn(
-        self, messages: list[Message], tools: list[Message], final_schema: Message
+        self,
+        messages: list[Message],
+        tools: list[Message],
+        final_schema: Message,
+        schema_name: str = ...,
     ) -> ToolTurn: ...

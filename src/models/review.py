@@ -28,6 +28,7 @@ class Review(BaseModel):
     as_of: date
     premises_id: str | None = None
     assessment: Assessment | None = None
+    policy: str | None = None
     memo: str | None = None
     escalation: str | None = None
     failed_stage: Stage | None = None

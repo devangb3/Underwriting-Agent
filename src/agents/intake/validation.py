@@ -1,4 +1,4 @@
-"""Return validated model output, allowing one correction per stage."""
+"""Return validated model output, allowing bounded corrections per stage."""
 
 import json
 from collections.abc import Callable
@@ -8,6 +8,7 @@ from pydantic import ValidationError
 from src.agents.intake.errors import ModelOutputError
 from src.models.language_model import Completion
 from src.models.schemas import LlmResponse
+from src.retry import with_retries
 
 
 def validated_reply[T: LlmResponse](
@@ -17,7 +18,9 @@ def validated_reply[T: LlmResponse](
     context: dict[str, object] | None = None,
 ) -> T:
     request = prompt
-    for attempt in range(2):
+
+    def validate() -> T:
+        nonlocal request
         reply = complete(request)
         try:
             return model_type.model_validate_json(reply.content, context=context)
@@ -26,10 +29,6 @@ def validated_reply[T: LlmResponse](
                 {"field": list(issue["loc"]), "message": issue["msg"]}
                 for issue in error.errors(include_input=False, include_url=False)
             ]
-            if attempt == 1:
-                raise ModelOutputError(
-                    model_type.openrouter_schema_name, issues
-                ) from error
             request = json.dumps(
                 {
                     "task": (
@@ -43,4 +42,6 @@ def validated_reply[T: LlmResponse](
                 },
                 ensure_ascii=False,
             )
-    raise AssertionError("Validation loop ended without a result")
+            raise ModelOutputError(model_type.openrouter_schema_name, issues) from error
+
+    return with_retries(validate, (ModelOutputError,))

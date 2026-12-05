@@ -32,3 +32,11 @@ select = ["E4", "E7", "E9", "F", "I", "B", "UP"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
+addopts = "--strict-markers"
+markers = [
+    "integration: exercises real component boundaries or local infrastructure",
+    "slow: resource-intensive test",
+    "eval: live model quality evaluation",
+    "paid: potentially billable external request",
+    "live: real external network dependency",
+]

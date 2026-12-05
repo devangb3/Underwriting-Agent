@@ -3,11 +3,19 @@
 import json
 from pathlib import Path
 
+from src import config
 from src.agents.risk_scoring.records import Case, ReadRequest, RecordStore
-from src.agents.risk_scoring.rubric import Assessment, Findings, calculate
+from src.agents.risk_scoring.rubric import (
+    DEFAULT_RUBRIC,
+    Assessment,
+    Findings,
+    Rubric,
+    calculate,
+)
+from src.models.language_model import ModelError
 from src.models.tool_chat import Message, ToolModel
 from src.observability import observed, tool_span
-from src.providers.openrouter import OpenRouterError
+from src.retry import wait_before_retry
 
 PROMPT = Path(__file__).parent / "prompts" / "score.txt"
 TOOL: Message = {
@@ -25,34 +33,47 @@ class ScoringError(RuntimeError):
 
 
 @observed("risk_scoring", "AGENT", "case")
-def score_risk(case: Case, model: ToolModel) -> Assessment:
+def score_risk(
+    case: Case, model: ToolModel, *, rubric: Rubric = DEFAULT_RUBRIC
+) -> Assessment:
     store = RecordStore(case)
     request = case.model_dump(mode="json", exclude={"evidence"})
+    request["rubric"] = rubric.version
     request["record_index"] = store.index
+    system_prompt = PROMPT.read_text()
+    if rubric.instructions is not None:
+        system_prompt = f"{system_prompt.rstrip()}\n\n{rubric.instructions}"
     messages: list[Message] = [
-        {"role": "system", "content": PROMPT.read_text()},
+        {"role": "system", "content": system_prompt},
         {"role": "user", "content": json.dumps(request)},
     ]
-    retried = False
-    for _ in range(10):
+    retries = 0
+    for _ in range(config.MAX_SCORING_TURNS):
         try:
             message = model.tool_turn(
-                messages, [TOOL], Findings.model_json_schema()
+                messages, [TOOL], Findings.model_json_schema(), "risk_findings"
             ).message
-        except (OpenRouterError, TimeoutError) as error:
-            if retried:
+        except (ModelError, TimeoutError) as error:
+            if retries >= config.MAX_RETRIES:
                 raise ScoringError("Risk scoring unavailable after retry.") from error
-            retried = True
+            wait_before_retry(retries)
+            retries += 1
             continue
         messages.append(message.model_dump(exclude_unset=True))
         if not message.tool_calls:
             try:
                 findings = Findings.model_validate_json(message.content or "")
-                return calculate(case.premises_id, case.as_of, findings, store.opened)
+                return calculate(
+                    case.premises_id,
+                    case.as_of,
+                    findings,
+                    store.opened,
+                    rubric=rubric,
+                )
             except ValueError as error:
-                if retried:
+                if retries >= config.MAX_RETRIES:
                     raise ScoringError("Risk assessment failed validation.") from error
-                retried = True
+                retries += 1
                 messages.append({"role": "user", "content": str(error)})
                 continue
         for call in message.tool_calls:

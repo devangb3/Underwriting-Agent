@@ -23,7 +23,44 @@ def test_load_llm_json_parses_application_claims() -> None:
             "invalid application claims",
         ),
     ],
+    ids=["invalid-json", "missing-fields", "unexpected-field"],
 )
 def test_load_llm_json_rejects_invalid_payload(content: str, message: str) -> None:
     with pytest.raises(IntakeError, match=message):
         load_llm_json(IntakeTurnClaims, content)
+
+
+@pytest.mark.parametrize(
+    ("overrides", "message"),
+    [
+        ({"repair": "20261110"}, "YYYY-MM-DD"),
+        ({"restaurant": " "}, "restaurant name"),
+        (
+            {"property_details": [{"field": "premises", "answer": "D17"}] * 2},
+            "each property field",
+        ),
+    ],
+    ids=["compact-date", "blank-restaurant", "duplicate-property"],
+)
+def test_extracted_claim_constraints(overrides, message):
+    from pydantic import ValidationError
+
+    claims = dict(
+        action="collect",
+        restaurant=None,
+        repair=None,
+        incidents=[],
+        incident_updates=[],
+        property_details=[],
+    )
+
+    with pytest.raises(ValidationError, match=message):
+        IntakeTurnClaims.model_validate({**claims, **overrides})
+
+
+def test_question_schema_without_properties_is_preserved(monkeypatch):
+    from src.models import schemas
+
+    monkeypatch.setattr(schemas, "openrouter_json_schema", lambda _: {"type": "object"})
+
+    assert schemas.intake_question_schema(["restaurant"]) == {"type": "object"}
