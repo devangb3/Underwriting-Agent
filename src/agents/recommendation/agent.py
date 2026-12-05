@@ -22,8 +22,8 @@ from src.agents.risk_scoring.rubric import (
 )
 from src.models.language_model import ModelError, TextModel
 from src.models.review import Verdict
-from src.observability import observed, record_value, tracer
-from src.retry import wait_before_retry
+from src.observability import log_failure, observed, record_value, span_scope
+from src.retry import CaseDeadlineExceeded, check_deadline, wait_before_retry
 
 PROMPTS = Path(__file__).parent / "prompts"
 VERDICT_LINE = re.compile(r"^(APPROVE|DENY|REFER)(?:[.:—–-]\s*|\s+)(\S.*)$", re.I)
@@ -45,12 +45,11 @@ def _call(
     payload: dict[str, object],
     policy: Policy,
 ) -> str:
+    check_deadline()
     instructions = (
         f"{policy.instructions.rstrip()}\n{(PROMPTS / f'{role}.txt').read_text()}"
     )
-    with tracer.start_as_current_span(
-        role, attributes={"openinference.span.kind": "AGENT"}
-    ) as span:
+    with span_scope(role, {"openinference.span.kind": "AGENT"}) as span:
         record_value(span, "input", payload)
         completion = model.complete_text(
             instructions=instructions, text=json.dumps(payload)
@@ -110,8 +109,11 @@ def recommendation_agent(
                     result.memo = memo
                     result.verdict = Verdict(match[1].upper())
                     return result
+        except CaseDeadlineExceeded:
+            raise
         except (ModelError, TimeoutError) as error:
-            feedback = f"Recommendation review failed: {error}"
+            log_failure("recommendation model", error)
+            feedback = "The recommendation model is unavailable."
             if round_index + 1 < config.MAX_RECOMMENDATION_ROUNDS:
                 wait_before_retry(round_index)
         request["feedback"] = feedback

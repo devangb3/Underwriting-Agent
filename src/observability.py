@@ -4,7 +4,7 @@ import json
 import logging
 import os
 from collections.abc import Callable, Generator
-from contextlib import contextmanager
+from contextlib import ExitStack, contextmanager
 from dataclasses import asdict, is_dataclass
 from datetime import date
 from functools import wraps
@@ -12,6 +12,7 @@ from inspect import signature
 from traceback import format_tb
 
 from opentelemetry import trace
+from opentelemetry.trace import Status, StatusCode
 from phoenix.otel import register
 from pydantic import BaseModel
 
@@ -31,6 +32,38 @@ def log_failure(operation: str, exc: Exception, case_id: str = "-") -> None:
         type(exc).__name__,
         "".join(format_tb(exc.__traceback__)),
     )
+
+
+@contextmanager
+def span_scope(
+    name: str, attributes: dict[str, str]
+) -> Generator[trace.Span, None, None]:
+    stack = ExitStack()
+    try:
+        span = stack.enter_context(
+            tracer.start_as_current_span(
+                name,
+                attributes=attributes,
+                record_exception=False,
+                set_status_on_exception=False,
+            )
+        )
+    except Exception as exc:
+        log_failure("open trace span", exc)
+        span = trace.INVALID_SPAN
+    try:
+        yield span
+    except Exception as exc:
+        try:
+            span.set_status(Status(StatusCode.ERROR, type(exc).__name__))
+        except Exception as trace_error:
+            log_failure("mark trace span", trace_error)
+        raise
+    finally:
+        try:
+            stack.close()
+        except Exception as exc:
+            log_failure("close trace span", exc)
 
 
 def configure_tracing() -> None:
@@ -85,9 +118,7 @@ def observed[**P, R](
 
         @wraps(function)
         def wrapped(*args: P.args, **kwargs: P.kwargs) -> R:
-            with tracer.start_as_current_span(
-                name, attributes={"openinference.span.kind": kind}
-            ) as span:
+            with span_scope(name, {"openinference.span.kind": kind}) as span:
                 if span.is_recording():
                     bound = parameters.bind(*args, **kwargs).arguments
                     record_value(
@@ -107,8 +138,8 @@ def observed[**P, R](
 @contextmanager
 def tool_span(call: ToolCall) -> Generator[trace.Span, None, None]:
     name = call.function.name
-    with tracer.start_as_current_span(
-        name, attributes={"openinference.span.kind": "TOOL", "tool.name": name}
+    with span_scope(
+        name, {"openinference.span.kind": "TOOL", "tool.name": name}
     ) as span:
         record_value(span, "input", call.function.arguments)
         yield span
@@ -118,9 +149,8 @@ def tool_span(call: ToolCall) -> Generator[trace.Span, None, None]:
 def model_span(
     model: str, messages: list[Message]
 ) -> Generator[trace.Span, None, None]:
-    with tracer.start_as_current_span(
-        "OpenRouter.chat",
-        attributes={"openinference.span.kind": "LLM", "llm.model_name": model},
+    with span_scope(
+        "OpenRouter.chat", {"openinference.span.kind": "LLM", "llm.model_name": model}
     ) as span:
         if span.is_recording():
             # Multimodal requests contain base64 uploads. Keep the text and attachment type.
@@ -142,8 +172,14 @@ def model_span(
 
 def record_model_response(span: trace.Span, body: object) -> None:
     """Capture provider usage even when a truncated response fails validation."""
-    if not span.is_recording() or not isinstance(body, dict):
-        return
+    try:
+        if span.is_recording() and isinstance(body, dict):
+            _record_model_metadata(span, body)
+    except Exception as exc:
+        log_failure("record model metadata", exc)
+
+
+def _record_model_metadata(span: trace.Span, body: dict[str, object]) -> None:
     model = body.get("model")
     if isinstance(model, str):
         span.set_attribute("llm.model_name", model)

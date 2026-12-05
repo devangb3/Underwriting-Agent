@@ -4,6 +4,8 @@ import json
 from dataclasses import dataclass, field
 from datetime import date
 
+from pydantic import StrictBool, ValidationError
+
 from src.agents.enrichment.models import Evidence, Premises, Report, Summary
 from src.agents.enrichment.sources import (
     SOURCES,
@@ -12,7 +14,33 @@ from src.agents.enrichment.sources import (
 )
 from src.models.domain import Application
 from src.models.evidence_gateway import EvidenceGateway, ToolArgumentError
+from src.models.schemas import ForbidExtra
 from src.models.tool_chat import ToolCall
+
+
+class EvidenceQuery(ForbidExtra):
+    premises_id: str
+    as_of: str
+    catalog: StrictBool = False
+    query: str = ""
+    document_ids: list[str] | None = None
+
+
+class ServiceQuery(EvidenceQuery):
+    system_id: str | None = None
+
+
+class LossQuery(EvidenceQuery):
+    insured_id: str
+    covered_from: str
+    covered_through: str
+
+
+QUERIES: dict[str, type[EvidenceQuery]] = {
+    "inspections": EvidenceQuery,
+    "service_records": ServiceQuery,
+    "loss_runs": LossQuery,
+}
 
 
 @dataclass
@@ -31,10 +59,13 @@ class Investigation:
         if not isinstance(args, dict):
             raise ToolArgumentError("Tool arguments must be a JSON object.")
         if tool == "list_premises":
+            if args:
+                raise ToolArgumentError("The premises directory takes no arguments.")
             self.site = resolve(self.application, self.client.call(tool, args))
             return {"records": [self.site.model_dump()]}
         source = tool.replace("_", "-")
-        if tool not in {source_name.replace("-", "_") for source_name in SOURCES}:
+        query_type = QUERIES.get(tool)
+        if query_type is None:
             raise ToolArgumentError(f"Unknown evidence tool {tool}.")
         if self.site is None:
             raise ToolArgumentError(
@@ -49,6 +80,18 @@ class Investigation:
             )
         if source == "loss-runs" and args.get("insured_id") != self.site.insured_id:
             raise ToolArgumentError("Use the matched insured ID.")
+        try:
+            query = query_type.model_validate(args)
+            if isinstance(query, LossQuery):
+                start = date.fromisoformat(query.covered_from)
+                end = date.fromisoformat(query.covered_through)
+                if not start <= end <= self.cutoff:
+                    raise ValueError("Invalid loss period.")
+        except (ValidationError, ValueError) as exc:
+            raise ToolArgumentError(
+                "Use valid fields and dates for this evidence tool."
+            ) from exc
+        args = query.model_dump(exclude_unset=True)
         data = self.client.call(tool, args)
         batch = validate_evidence(source, self.site, self.cutoff, args, data)
         self.searched.add(source)
@@ -57,7 +100,7 @@ class Investigation:
             found = {row["id"] for row in batch.records}
             self.missing.update(
                 f"{source}:{key}"
-                for key in args.get("document_ids") or []
+                for key in query.document_ids or []
                 if key not in found
             )
         return data

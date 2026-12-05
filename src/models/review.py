@@ -32,7 +32,11 @@ class Verdict(StrEnum):
 
 type HandoffStatus = Literal["queued", "unavailable"]
 type ReviewReason = Literal[
-    "policy_referral", "stage_failed", "unexpected_error", "model_unavailable"
+    "policy_referral",
+    "stage_failed",
+    "unexpected_error",
+    "model_unavailable",
+    "deadline_exceeded",
 ]
 
 
