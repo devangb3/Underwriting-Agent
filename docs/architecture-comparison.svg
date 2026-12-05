@@ -1,0 +1,253 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1120" height="800" viewBox="0 0 1120 800" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif">
+  <defs>
+    <style>
+      .bg { fill: #ffffff; stroke: #cbd5e1; stroke-width: 1.5; }
+      .card { fill: #f8fafc; stroke: #cbd5e1; stroke-width: 1.5; }
+      .card-hi { fill: #f8fafc; stroke: #2563eb; stroke-width: 2.2; }
+      .title { font-size: 20px; font-weight: 700; fill: #0f172a; }
+      .subtitle { font-size: 13px; fill: #475569; }
+      .card-h { font-size: 15.5px; font-weight: 700; fill: #0f172a; }
+      .sec-h { font-size: 14.5px; font-weight: 700; fill: #0f172a; }
+      .sec-sub { font-size: 12px; fill: #64748b; }
+      .pill-text { font-size: 10.5px; font-weight: 700; letter-spacing: 0.4px; }
+      .m-lbl { font-size: 12.5px; fill: #475569; }
+      .m-val { font-size: 12.5px; font-weight: 700; fill: #0f172a; font-family: ui-monospace, SFMono-Regular, Menlo, monospace; }
+      .good { fill: #15803d; }
+      .warn { fill: #b45309; }
+      .bad { fill: #b91c1c; }
+      .axis { font-size: 11px; fill: #64748b; font-family: ui-monospace, SFMono-Regular, Menlo, monospace; }
+      .cat { font-size: 11px; font-weight: 600; fill: #334155; }
+      .leg { font-size: 11.5px; fill: #334155; font-weight: 500; }
+      .bar-lbl { font-size: 11px; font-weight: 600; fill: #0f172a; font-family: ui-monospace, SFMono-Regular, Menlo, monospace; }
+      .seg-txt { font-size: 11px; font-weight: 700; fill: #ffffff; font-family: ui-monospace, SFMono-Regular, Menlo, monospace; }
+      .foot { font-size: 11.5px; fill: #475569; }
+      .divider { stroke: #e2e8f0; stroke-width: 1; }
+      .grid { stroke: #e2e8f0; stroke-width: 1; stroke-dasharray: 4 3; }
+    </style>
+  </defs>
+
+  <!-- Outer Frame -->
+  <rect x="1" y="1" width="1118" height="798" rx="14" class="bg"/>
+
+  <!-- Header -->
+  <text x="32" y="38" class="title">Four-Agent Pipeline vs. Single-Agent Workflows — Live Benchmark (27 Runs)</text>
+  <text x="32" y="59" class="subtitle">Empirical OpenRouter comparison across 6 canonical &amp; adversarial cases, P1→P2 policy re-underwriting, and guardrail stress tests</text>
+
+  <!-- ==================== ROW 1: 3 KPI CARDS ==================== -->
+  <!-- Card 1: 4-Stage Multi-Agent -->
+  <rect x="32" y="76" width="340" height="184" rx="10" class="card-hi"/>
+  <rect x="48" y="90" width="226" height="20" rx="5" fill="#dbeafe"/>
+  <text x="56" y="104" class="pill-text" fill="#1d4ed8">RECOMMENDED · PARETO OPTIMAL</text>
+  <text x="48" y="130" class="card-h">4-Stage Multi-Agent Pipeline</text>
+
+  <text x="48" y="153" class="m-lbl">Avg Cost / Case (1k apps)</text>
+  <text x="356" y="153" text-anchor="end" class="m-val">$0.0577 ($57.65)</text>
+  <line x1="48" y1="160" x2="356" y2="160" class="divider"/>
+
+  <text x="48" y="177" class="m-lbl">Avg End-to-End Latency</text>
+  <text x="356" y="177" text-anchor="end" class="m-val">48.24 s</text>
+  <line x1="48" y1="184" x2="356" y2="184" class="divider"/>
+
+  <text x="48" y="201" class="m-lbl">Decision, Rule &amp; Score Match</text>
+  <text x="356" y="201" text-anchor="end" class="m-val good">6 / 6 (100%)</text>
+  <line x1="48" y1="208" x2="356" y2="208" class="divider"/>
+
+  <text x="48" y="225" class="m-lbl">Complete 4-Factor Memo</text>
+  <text x="356" y="225" text-anchor="end" class="m-val good">6 / 6 (100%)</text>
+  <line x1="48" y1="232" x2="356" y2="232" class="divider"/>
+
+  <text x="48" y="249" class="m-lbl">Policy Change (P1→P2) Lookups</text>
+  <text x="356" y="249" text-anchor="end" class="m-val good">0 MCP (reused)</text>
+
+  <!-- Card 2: Single Agent (Terra) -->
+  <rect x="390" y="76" width="340" height="184" rx="10" class="card"/>
+  <rect x="406" y="90" width="218" height="20" rx="5" fill="#fef3c7"/>
+  <text x="414" y="104" class="pill-text" fill="#b45309">FASTEST · ATTENTION DILUTION</text>
+  <text x="406" y="130" class="card-h">Single Agent (gpt-6.1-terra)</text>
+
+  <text x="406" y="153" class="m-lbl">Avg Cost / Case (1k apps)</text>
+  <text x="714" y="153" text-anchor="end" class="m-val good">$0.0128 ($12.76)</text>
+  <line x1="406" y1="160" x2="714" y2="160" class="divider"/>
+
+  <text x="406" y="177" class="m-lbl">Avg End-to-End Latency</text>
+  <text x="714" y="177" text-anchor="end" class="m-val good">22.51 s</text>
+  <line x1="406" y1="184" x2="714" y2="184" class="divider"/>
+
+  <text x="406" y="201" class="m-lbl">Decision, Rule &amp; Score Match</text>
+  <text x="714" y="201" text-anchor="end" class="m-val good">6 / 6 (100%)</text>
+  <line x1="406" y1="208" x2="714" y2="208" class="divider"/>
+
+  <text x="406" y="225" class="m-lbl">Complete 4-Factor Memo</text>
+  <text x="714" y="225" text-anchor="end" class="m-val bad">2 / 6 (33.3%)</text>
+  <line x1="406" y1="232" x2="714" y2="232" class="divider"/>
+
+  <text x="406" y="249" class="m-lbl">Policy Change (P1→P2) Lookups</text>
+  <text x="714" y="249" text-anchor="end" class="m-val warn">18 MCP (rerun)</text>
+
+  <!-- Card 3: Single Agent (Sonnet 5.5) -->
+  <rect x="748" y="76" width="340" height="184" rx="10" class="card"/>
+  <rect x="764" y="90" width="184" height="20" rx="5" fill="#fee2e2"/>
+  <text x="772" y="104" class="pill-text" fill="#b91c1c">1.86x COSTLIER PER CASE</text>
+  <text x="764" y="130" class="card-h">Single Agent (claude-sonnet-5.5)</text>
+
+  <text x="764" y="153" class="m-lbl">Avg Cost / Case (1k apps)</text>
+  <text x="1072" y="153" text-anchor="end" class="m-val bad">$0.1070 ($106.98)</text>
+  <line x1="764" y1="160" x2="1072" y2="160" class="divider"/>
+
+  <text x="764" y="177" class="m-lbl">Avg End-to-End Latency</text>
+  <text x="1072" y="177" text-anchor="end" class="m-val">25.15 s</text>
+  <line x1="764" y1="184" x2="1072" y2="184" class="divider"/>
+
+  <text x="764" y="201" class="m-lbl">Decision, Rule &amp; Score Match</text>
+  <text x="1072" y="201" text-anchor="end" class="m-val good">6 / 6 (100%)</text>
+  <line x1="764" y1="208" x2="1072" y2="208" class="divider"/>
+
+  <text x="764" y="225" class="m-lbl">Complete 4-Factor Memo</text>
+  <text x="1072" y="225" text-anchor="end" class="m-val good">6 / 6 (100%)</text>
+  <line x1="764" y1="232" x2="1072" y2="232" class="divider"/>
+
+  <text x="764" y="249" class="m-lbl">Policy Change (P1→P2) Lookups</text>
+  <text x="1072" y="249" text-anchor="end" class="m-val warn">12 MCP (rerun)</text>
+
+  <!-- ==================== ROW 2: 2 SIDE-BY-SIDE CHARTS ==================== -->
+  <!-- Left Panel: Per-Case Cost Bar Chart -->
+  <rect x="32" y="276" width="519" height="298" rx="10" class="card"/>
+  <text x="50" y="302" class="sec-h">Per-Case Model Spend Across All 6 Live Cases</text>
+  <text x="533" y="302" text-anchor="end" class="sec-sub">USD (lower is cheaper)</text>
+
+  <!-- Legend -->
+  <rect x="50" y="315" width="11" height="11" rx="2" fill="#2563eb"/>
+  <text x="66" y="325" class="leg">4-Agent Pipeline</text>
+  <rect x="180" y="315" width="11" height="11" rx="2" fill="#0d9488"/>
+  <text x="196" y="325" class="leg">Single (Terra)</text>
+  <rect x="298" y="315" width="11" height="11" rx="2" fill="#7c3aed"/>
+  <text x="314" y="325" class="leg">Single (Sonnet 5.5)</text>
+
+  <!-- Y-axis gridlines: y=348 ($0.13) to y=538 ($0.00), height=190px, scale=1461.5 px/$ -->
+  <line x1="92" y1="348" x2="533" y2="348" class="grid"/>
+  <line x1="92" y1="392" x2="533" y2="392" class="grid"/>
+  <line x1="92" y1="450" x2="533" y2="450" class="grid"/>
+  <line x1="92" y1="494" x2="533" y2="494" class="grid"/>
+  <line x1="92" y1="538" x2="533" y2="538" stroke="#94a3b8" stroke-width="1.2"/>
+
+  <text x="84" y="352" text-anchor="end" class="axis">$0.13</text>
+  <text x="84" y="396" text-anchor="end" class="axis">$0.10</text>
+  <text x="84" y="454" text-anchor="end" class="axis">$0.06</text>
+  <text x="84" y="498" text-anchor="end" class="axis">$0.03</text>
+  <text x="84" y="542" text-anchor="end" class="axis">$0.00</text>
+
+  <!-- B12: M=0.0487 (71px->y467), T=0.0170 (25px->y513), S=0.1076 (157px->y381) -->
+  <rect x="106" y="467" width="15" height="71" rx="2" fill="#2563eb"/>
+  <rect x="123" y="513" width="15" height="25" rx="2" fill="#0d9488"/>
+  <rect x="140" y="381" width="15" height="157" rx="2" fill="#7c3aed"/>
+  <text x="130" y="556" text-anchor="middle" class="cat">B12</text>
+
+  <!-- F24: M=0.0488 (71px->y467), T=0.0125 (18px->y520), S=0.1071 (157px->y381) -->
+  <rect x="178" y="467" width="15" height="71" rx="2" fill="#2563eb"/>
+  <rect x="195" y="520" width="15" height="18" rx="2" fill="#0d9488"/>
+  <rect x="212" y="381" width="15" height="157" rx="2" fill="#7c3aed"/>
+  <text x="202" y="556" text-anchor="middle" class="cat">F24</text>
+
+  <!-- D17 Nov 11: M=0.0637 (93px->y445), T=0.0112 (16px->y522), S=0.1078 (158px->y380) -->
+  <rect x="250" y="445" width="15" height="93" rx="2" fill="#2563eb"/>
+  <rect x="267" y="522" width="15" height="16" rx="2" fill="#0d9488"/>
+  <rect x="284" y="380" width="15" height="158" rx="2" fill="#7c3aed"/>
+  <text x="274" y="556" text-anchor="middle" class="cat">D17 (11/11)</text>
+
+  <!-- D17 Nov 12: M=0.0425 (62px->y476), T=0.0122 (18px->y520), S=0.1247 (182px->y356) -->
+  <rect x="322" y="476" width="15" height="62" rx="2" fill="#2563eb"/>
+  <rect x="339" y="520" width="15" height="18" rx="2" fill="#0d9488"/>
+  <rect x="356" y="356" width="15" height="182" rx="2" fill="#7c3aed"/>
+  <text x="346" y="556" text-anchor="middle" class="cat">D17 (11/12)</text>
+
+  <!-- D17 Deny: M=0.0741 (108px->y430), T=0.0128 (19px->y519), S=0.0863 (126px->y412) -->
+  <rect x="394" y="430" width="15" height="108" rx="2" fill="#2563eb"/>
+  <rect x="411" y="519" width="15" height="19" rx="2" fill="#0d9488"/>
+  <rect x="428" y="412" width="15" height="126" rx="2" fill="#7c3aed"/>
+  <text x="418" y="556" text-anchor="middle" class="cat">D17 Deny</text>
+
+  <!-- D17 Adversarial: M=0.0681 (100px->y438), T=0.0109 (16px->y522), S=0.1085 (159px->y379) -->
+  <rect x="466" y="438" width="15" height="100" rx="2" fill="#2563eb"/>
+  <rect x="483" y="522" width="15" height="16" rx="2" fill="#0d9488"/>
+  <rect x="500" y="379" width="15" height="159" rx="2" fill="#7c3aed"/>
+  <text x="490" y="556" text-anchor="middle" class="cat">D17 Adv.</text>
+
+  <!-- Right Panel: Quality, Latency & Policy Agility -->
+  <rect x="569" y="276" width="519" height="298" rx="10" class="card"/>
+  <text x="587" y="302" class="sec-h">Memo Completeness, Latency &amp; Policy Agility</text>
+  <text x="1070" y="302" text-anchor="end" class="sec-sub">Quality &amp; P1→P2 reuse</text>
+
+  <rect x="587" y="315" width="11" height="11" rx="2" fill="#2563eb"/>
+  <text x="603" y="325" class="leg">4-Agent Pipeline</text>
+  <rect x="717" y="315" width="11" height="11" rx="2" fill="#0d9488"/>
+  <text x="733" y="325" class="leg">Single (Terra)</text>
+  <rect x="835" y="315" width="11" height="11" rx="2" fill="#7c3aed"/>
+  <text x="851" y="325" class="leg">Single (Sonnet 5.5)</text>
+
+  <!-- Group 1: Memo Completeness -->
+  <text x="587" y="348" class="cat">Complete 4-Factor Underwriter Memo Rate</text>
+  <rect x="587" y="355" width="280" height="14" rx="3" fill="#2563eb"/>
+  <text x="875" y="366" class="bar-lbl good">100% (6/6 · 289w avg)</text>
+  <rect x="587" y="372" width="93" height="14" rx="3" fill="#0d9488"/>
+  <text x="688" y="383" class="bar-lbl bad">33.3% (2/6 · omitted exhaust/losses in 4)</text>
+  <rect x="587" y="389" width="280" height="14" rx="3" fill="#7c3aed"/>
+  <text x="875" y="400" class="bar-lbl">100% (6/6 · 155w avg)</text>
+
+  <!-- Group 2: Initial Review Latency (max 60s -> 280px, 4.67px/s) -->
+  <text x="587" y="425" class="cat">Initial End-to-End Review Latency (Mean)</text>
+  <rect x="587" y="432" width="225" height="14" rx="3" fill="#2563eb"/>
+  <text x="820" y="443" class="bar-lbl">48.24 s (13.2 LLM calls)</text>
+  <rect x="587" y="449" width="105" height="14" rx="3" fill="#0d9488"/>
+  <text x="700" y="460" class="bar-lbl">22.51 s (6.5 LLM calls)</text>
+  <rect x="587" y="466" width="117" height="14" rx="3" fill="#7c3aed"/>
+  <text x="712" y="477" class="bar-lbl">25.15 s (6.0 LLM calls)</text>
+
+  <!-- Group 3: Policy Change P1 -> P2 -->
+  <text x="587" y="502" class="cat">Policy Change Re-Underwriting (P1 Cap ≤6 → P2 Cap ≤2)</text>
+  <rect x="587" y="509" width="73" height="14" rx="3" fill="#2563eb"/>
+  <text x="668" y="520" class="bar-lbl good">15.7 s · 0 MCP calls (score [4] locked)</text>
+  <rect x="587" y="526" width="108" height="14" rx="3" fill="#0d9488"/>
+  <text x="703" y="537" class="bar-lbl warn">23.1 s · 18 MCP calls (full rerun)</text>
+  <rect x="587" y="543" width="106" height="14" rx="3" fill="#7c3aed"/>
+  <text x="701" y="554" class="bar-lbl warn">22.7 s · 12 MCP calls ($0.124 rerun)</text>
+
+  <!-- ==================== ROW 3: STAGE DECOMPOSITION ==================== -->
+  <rect x="32" y="590" width="1056" height="192" rx="10" class="card"/>
+  <text x="50" y="615" class="sec-h">Where Time &amp; Spend Go Inside the 4-Stage Multi-Agent Pipeline</text>
+  <text x="1070" y="615" text-anchor="end" class="sec-sub">6-case mean: 48.24 s · $0.05765 / case</text>
+
+  <rect x="50" y="627" width="11" height="11" rx="2" fill="#d97706"/>
+  <text x="66" y="637" class="leg">1. Intake (Terra)</text>
+  <rect x="195" y="627" width="11" height="11" rx="2" fill="#0d9488"/>
+  <text x="211" y="637" class="leg">2. Enrichment (Terra + MCP)</text>
+  <rect x="415" y="627" width="11" height="11" rx="2" fill="#e11d48"/>
+  <text x="431" y="637" class="leg">3. Risk Scoring (Terra + Python R1)</text>
+  <rect x="678" y="627" width="11" height="11" rx="2" fill="#2563eb"/>
+  <text x="694" y="637" class="leg">4. Recommendation (Sonnet 5.5 + GPT-6.2-Sol)</text>
+
+  <!-- Bar 1: Latency Share (total width = 1020px: 110 + 491 + 202 + 217 = 1020) -->
+  <text x="50" y="659" class="cat">Latency Share by Stage</text>
+  <text x="1070" y="659" text-anchor="end" class="axis">Intake 5.2s · Enrichment 23.2s · Scoring 9.6s · Recommendation 10.3s</text>
+  <rect x="50" y="666" width="110" height="26" rx="4" fill="#d97706"/>
+  <text x="105" y="683" text-anchor="middle" class="seg-txt">10.8% (5.2s)</text>
+  <rect x="160" y="666" width="491" height="26" fill="#0d9488"/>
+  <text x="405" y="683" text-anchor="middle" class="seg-txt">48.1% Enrichment (23.2s · 18.2 MCP calls)</text>
+  <rect x="651" y="666" width="202" height="26" fill="#e11d48"/>
+  <text x="752" y="683" text-anchor="middle" class="seg-txt">19.8% Scoring (9.6s)</text>
+  <rect x="853" y="666" width="217" height="26" rx="4" fill="#2563eb"/>
+  <text x="961" y="683" text-anchor="middle" class="seg-txt">21.3% Rec (10.3s)</text>
+
+  <!-- Bar 2: Spend Share (total width = 1020px: 46 + 249 + 108 + 617 = 1020) -->
+  <text x="50" y="714" class="cat">Model Spend Share by Stage</text>
+  <text x="1070" y="714" text-anchor="end" class="axis">Intake $0.0026 · Enrichment $0.0141 · Scoring $0.0061 · Recommendation $0.0349</text>
+  <rect x="50" y="721" width="46" height="26" rx="4" fill="#d97706"/>
+  <text x="73" y="738" text-anchor="middle" class="seg-txt">4.5%</text>
+  <rect x="96" y="721" width="249" height="26" fill="#0d9488"/>
+  <text x="220" y="738" text-anchor="middle" class="seg-txt">24.4% Enrichment ($0.0141)</text>
+  <rect x="345" y="721" width="108" height="26" fill="#e11d48"/>
+  <text x="399" y="738" text-anchor="middle" class="seg-txt">10.6%</text>
+  <rect x="453" y="721" width="617" height="26" rx="4" fill="#2563eb"/>
+  <text x="761" y="738" text-anchor="middle" class="seg-txt">60.5% Recommendation ($0.0349 — Sonnet 5.5 Optimizer + GPT-6.2-Sol Evaluator)</text>
+
+  <text x="50" y="768" class="foot">Stages 1–3 ($0.0228 total) run 10+ tool turns on Terra with Python guardrails; Stage 4 isolates frontier models to distilled packets (46% savings vs. Sonnet single-agent).</text>
+</svg>

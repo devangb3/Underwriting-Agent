@@ -7,7 +7,7 @@ This project is a four-agent pipeline that reviews restaurant applications for c
 
 ## 1. State and memory design
 
-**Design choice: Explicit message passing** (rather than a shared state store).
+**Design choice: Explicit message passing**
 
 Each agent receives only the typed input it needs for its stage and returns a structured output to the pipeline controller, which passes that result to the next stage. Keeping state out of a shared mutable store avoids hidden side effects, makes every handoff visible in traces, and lets each agent be unit-tested on its own with a fixed input.
 
@@ -31,9 +31,11 @@ Each agent receives only the typed input it needs for its stage and returns a st
 
 Each agent was implemented and unit-tested as a standalone function before connecting the pipeline. The tests use stubbed or scripted models so each stage's logic can be verified deterministically without live API calls.
 
+The lab's `intake_agent`, `enrichment_agent`, and `risk_scoring_agent` functions are implemented as `extract_application`, `research`, and `score_risk`. The final stage is `recommendation_agent`.
+
 ### Intake
 
-In `tests/test_intake.py`, `StubModel` returns a fixed JSON response for two application inputs: one that mentions a repair date and one that does not. The test confirms that Intake accurately parses optional repair dates and trims extra whitespace from the restaurant name.
+In [`tests/test_intake.py`](https://github.com/devangb3/Underwriting-Agent/blob/7ca951a932f4a19027d7848f42a75cca45eb8f4f/tests/test_intake.py), `_StubModel` returns a fixed JSON response for two application inputs: one that mentions a repair date and one that does not. The test confirms that Intake accurately parses optional repair dates and trims extra whitespace from the restaurant name.
 
 ```python
 @pytest.mark.parametrize(
@@ -50,11 +52,12 @@ In `tests/test_intake.py`, `StubModel` returns a fixed JSON response for two app
             None,
         ),
     ],
+    ids=["dated-repair", "no-repair-date"],
 )
 def test_extract_application_preserves_reported_claims(
     narrative: str, response: str, repair: date | None
 ) -> None:
-    model = StubModel(response)
+    model = _StubModel(repeat(response))
 
     application, _ = extract_application(narrative, model)
 
@@ -63,16 +66,29 @@ def test_extract_application_preserves_reported_claims(
 
 ### Enrichment
 
-Enrichment looks up supporting documents through a local MCP evidence server. In `tests/test_enrichment.py`, this test runs Maple Diner (`D17`), which reported a repair on November 10, under two different evidence cutoff dates. Using a scripted model (`FixtureModel`), it verifies that Enrichment follows document references and only cites the field acceptance test (`S22`) on a cutoff date when that record is actually available.
+The standalone enrichment unit test injects a fake evidence gateway and a scripted model. It checks that `research` validates the report and cites inspection `I41` for Maple Diner (`D17`). [Enrichment unit test](https://github.com/devangb3/Underwriting-Agent/blob/7ca951a932f4a19027d7848f42a75cca45eb8f4f/tests/test_enrichment.py#L624-L630)
 
 ```python
+def test_research_with_injected_gateway_returns_validated_report() -> None:
+    gateway = _FakeEvidenceGateway(_fake_gateway_responses())
+    model = _ScriptedToolModel(_fake_research_turns())
+
+    report = research(DINER, EARLY, model, evidence=gateway)
+
+    assert report.summary.evidence_ids == ["I41"]
+```
+
+The companion MCP integration test runs the same case at two evidence cutoff dates. It verifies that Enrichment follows document references and cites the field acceptance test (`S22`) only once that record is available. [Enrichment integration test](https://github.com/devangb3/Underwriting-Agent/blob/7ca951a932f4a19027d7848f42a75cca45eb8f4f/tests/test_enrichment.py#L97-L113)
+
+```python
+@pytest.mark.integration
+@pytest.mark.usefixtures("services")
 @pytest.mark.parametrize(
     ("day", "expected"),
     [(EARLY, ["W21", "I41"]), (date(2026, 11, 12), ["W21", "I41", "S22"])],
+    ids=["before-publication", "after-publication"],
 )
-def test_model_follows_a_returned_reference(
-    services: EvidenceClient, day: date, expected: list[str]
-) -> None:
+def test_model_follows_a_returned_reference(day: date, expected: list[str]) -> None:
     model = FixtureModel()
 
     report = research(DINER, day, model)
@@ -82,58 +98,10 @@ def test_model_follows_a_returned_reference(
 
 ### Risk scoring
 
-In `tests/test_risk_scoring.py`, a parameterized test loads saved case packets for three restaurants (`B12`, `F24`, and `D17`) and uses a scripted model to request records and classify each fire-risk factor. The scorer verifies the loss-history citations and computes the exact R1 point totals: `[0]` for B12 (low risk), `[14]` for F24 (high risk), and `[4, 14]` for D17. D17 produces two possible totals because the available records do not yet confirm whether its fire-suppression repair passed inspection.
+In [`tests/test_risk_scoring.py`](https://github.com/devangb3/Underwriting-Agent/blob/7ca951a932f4a19027d7848f42a75cca45eb8f4f/tests/test_risk_scoring.py), two parameterized tests load saved case packets for three restaurants (`B12`, `F24`, and `D17`) and use a scripted model to request records and classify each fire-risk factor. `test_score_risk_with_saved_packet_cites_loss_evidence` verifies the loss-history citations, and `test_score_risk_with_saved_packet_computes_possible_totals` (below) checks the exact R1 point totals: `[0]` for B12 (low risk), `[14]` for F24 (high risk), and `[4, 14]` for D17. D17 produces two possible totals because the available records do not yet confirm whether its fire-suppression repair passed inspection. (The scripted F24 fixture classifies suppression as `failed` only; in the live F24 run in Section 5 the model could not rule out work after the closed vendor visit, kept both `current` and `failed` suppression scenarios, and so scored `[4, 14]`.)
 
 ```python
-@pytest.mark.parametrize(
-    (
-        "site",
-        "exposure",
-        "cooking",
-        "suppression",
-        "exhaust",
-        "loss_ids",
-        "controls",
-        "loss_reason",
-        "expected",
-    ),
-    [
-        (
-            "B12",
-            "oven_reheat",
-            ["BI1", "BA2"],
-            ["BS1", "BT2"],
-            ["BH1"],
-            ["BL1", "BL0"],
-            ["current"],
-            "The current and predecessor carriers cover all three years with no occurrences.",
-            [0],
-        ),
-        (
-            "F24",
-            "frying_wok_solid_fuel",
-            ["FI1"],
-            ["FI1", "FO2", "FD2"],
-            ["FS1"],
-            ["FL1", "FA1"],
-            ["failed"],
-            "The adjuster attributed C-118 to dishwasher steam with no ignition.",
-            [14],
-        ),
-        (
-            "D17",
-            "frying_wok_solid_fuel",
-            ["I41", "DI4"],
-            ["I41", "W21"],
-            ["H14"],
-            ["L08", "DL7"],
-            ["current", "failed"],
-            "The current and pre-transfer runs cover all three years with no occurrences.",
-            [4, 14],
-        ),
-    ],
-)
-def test_score_saved_packet(
+def _score_risk_with_saved_packet(
     site,
     exposure,
     cooking,
@@ -142,10 +110,9 @@ def test_score_saved_packet(
     loss_ids,
     controls,
     loss_reason,
-    expected,
 ):
-    case = packet(site)
-    model = scoring_model(
+    case = _packet(site)
+    model = _scoring_model(
         exposure,
         cooking,
         suppression,
@@ -158,66 +125,149 @@ def test_score_saved_packet(
 
     assessment = score_risk(case, model)
 
-    assert (assessment.findings.losses.evidence_ids, assessment.possible_totals) == (
+    return assessment
+
+
+SCORING_CASE_DATA = [
+    (
+        "B12",
+        "oven_reheat",
+        ["BI1", "BA2"],
+        ["BS1", "BT2"],
+        ["BH1"],
+        ["BL1", "BL0"],
+        ["current"],
+        "The current and predecessor carriers cover all three years with no occurrences.",
+        [0],
+    ),
+    (
+        "F24",
+        "frying_wok_solid_fuel",
+        ["FI1"],
+        ["FI1", "FO2", "FD2"],
+        ["FS1"],
+        ["FL1", "FA1"],
+        ["failed"],
+        "The adjuster attributed C-118 to dishwasher steam with no ignition.",
+        [14],
+    ),
+    (
+        "D17",
+        "frying_wok_solid_fuel",
+        ["I41", "DI4"],
+        ["I41", "W21"],
+        ["H14"],
+        ["L08", "DL7"],
+        ["current", "failed"],
+        "The current and pre-transfer runs cover all three years with no occurrences.",
+        [4, 14],
+    ),
+]
+SCORING_CASE_IDS = ["bakery", "takeaway", "diner"]
+
+
+@pytest.mark.parametrize(
+    (
+        "site",
+        "exposure",
+        "cooking",
+        "suppression",
+        "exhaust",
+        "loss_ids",
+        "controls",
+        "loss_reason",
+        "expected",
+    ),
+    SCORING_CASE_DATA,
+    ids=SCORING_CASE_IDS,
+)
+def test_score_risk_with_saved_packet_computes_possible_totals(
+    site,
+    exposure,
+    cooking,
+    suppression,
+    exhaust,
+    loss_ids,
+    controls,
+    loss_reason,
+    expected,
+):
+    assessment = _score_risk_with_saved_packet(
+        site,
+        exposure,
+        cooking,
+        suppression,
+        exhaust,
         loss_ids,
-        expected,
+        controls,
+        loss_reason,
     )
+
+    assert assessment.possible_totals == expected
 ```
 
 ### Recommendation
 
-Recommendation uses a evaluator/optimizer loop: an **optimizer** drafts the underwriting memo, and an **evaluator** checks whether the draft follows policy rules and cites the right evidence. In `tests/test_recommendation.py`, using the zero-risk B12 bakery fixture, the first test confirms that a complete, well-supported first draft is accepted immediately. The second test simulates an initial draft that omits a required citation (`BL0`), confirming that the optimizer revises the memo using the evaluator's feedback and submits the updated draft for a second review.
+Recommendation uses an evaluator/optimizer loop: an **optimizer** drafts the underwriting memo, and an **evaluator** checks whether the draft follows policy rules and cites the right evidence. In [`tests/test_recommendation.py`](https://github.com/devangb3/Underwriting-Agent/blob/7ca951a932f4a19027d7848f42a75cca45eb8f4f/tests/test_recommendation.py), using the zero-risk B12 bakery fixture, the first test confirms that a complete, well-supported first draft is accepted immediately. The next two tests share one scenario in which the first draft omits a required citation (`BL0`). With one assertion each, they confirm that the optimizer's revised memo (written from the evaluator's feedback) is released, and that the revision goes back for a second, independent review.
 
-`tests/test_recommendation.py`
+[`tests/test_recommendation.py`](https://github.com/devangb3/Underwriting-Agent/blob/7ca951a932f4a19027d7848f42a75cca45eb8f4f/tests/test_recommendation.py)
 
 ```python
-def test_accepts_supported_first_draft(bakery):
-    optimizer = Mock()
-    optimizer.complete_text.return_value = completion("optimizer", APPROVE)
-    evaluator = Mock()
-    evaluator.complete_text.return_value = ACCEPT
+def test_recommendation_supported_first_draft_releases_memo(bakery):
+    optimizer = _TextModel(lambda _: _completion("optimizer", APPROVE))
+    evaluator = _TextModel(lambda _: ACCEPT)
 
     result = recommendation_agent(*bakery, optimizer, evaluator)
 
     assert result.memo == APPROVE
 
 
-def test_revision_uses_specific_feedback_and_gets_independent_review(bakery):
-    optimizer = Mock()
+def _recommendation_after_critique(bakery):
     initial = "APPROVE. BL1 confirms three claim-free years."
 
-    def propose(**kwargs):
-        request = json.loads(kwargs["text"])
+    def propose(text: str) -> Completion:
+        request = json.loads(text)
         corrected = request.get("draft") == initial and "BL0" in request.get(
             "feedback", ""
         )
-        return completion("optimizer", APPROVE if corrected else initial)
+        return _completion("optimizer", APPROVE if corrected else initial)
 
-    optimizer.complete_text.side_effect = propose
-    evaluator = Mock()
-    evaluator.complete_text.side_effect = [REVISE, ACCEPT]
+    optimizer = _TextModel(propose)
+    replies = iter((REVISE, ACCEPT))
+    evaluator = _TextModel(lambda _: next(replies))
 
     result = recommendation_agent(*bakery, optimizer, evaluator)
 
-    assert (result.memo, evaluator.complete_text.call_count) == (
-        APPROVE,
-        2,
-    )
+    return result, evaluator
+
+
+def test_recommendation_after_critique_releases_revised_memo(
+    bakery,
+):
+    result, _ = _recommendation_after_critique(bakery)
+
+    assert result.memo == APPROVE
+
+
+def test_recommendation_after_critique_requests_second_review(
+    bakery,
+):
+    _, evaluator = _recommendation_after_critique(bakery)
+
+    assert evaluator.calls == 2
 ```
 
 ### Local test results
 
 ![Terminal output showing the two intake cases and the two enrichment cases passing in pytest.](misc/screenshots/02a-intake-enrichment-tests.png)
 
-*Initial standalone test run covering Intake and Enrichment. All four test cases passed.*
-
-![Terminal output showing nine standalone test cases passing across all four agents.](misc/screenshots/02b-four-agent-tests.png)
-
-*Full standalone test run across all four agents (Intake, Enrichment, Risk scoring, and Recommendation). All nine test cases passed.*
+![Terminal output showing 12 standalone unit test cases passing across all four agents.](misc/screenshots/02b-four-agent-tests.png)
 
 ## 3. Full pipeline and message passing
 
-The pipeline controller (`src/controllers/pipeline.py`) connects all four stages in sequence through explicit message passing:
+![Underwriting pipeline architecture showing agent handoffs, evidence retrieval, and escalation.](docs/architecture.svg)
+
+The pipeline controller ([`src/controllers/pipeline.py`](https://github.com/devangb3/Underwriting-Agent/blob/7ca951a932f4a19027d7848f42a75cca45eb8f4f/src/controllers/pipeline.py)) connects all four stages in sequence through explicit message passing:
 
 1. **Intake** turns the raw application text into a typed `Application` object.
 2. **Enrichment** receives that `Application` along with an explicit evidence cutoff date (`as_of`) and returns an evidence `Report`.
@@ -226,13 +276,13 @@ The pipeline controller (`src/controllers/pipeline.py`) connects all four stages
 
 Both the batch CLI and web submissions run through this same controller.
 
-![src/controllers/pipeline.py · lines 22–54](misc/screenshots/03a-pipeline-handoffs.png)
+![src/controllers/pipeline.py · lines 24–63](misc/screenshots/03a-pipeline-handoffs.png)
 
-![src/controllers/pipeline.py · lines 55–83](misc/screenshots/03b-pipeline-result.png)
+![src/controllers/pipeline.py · lines 64–93](misc/screenshots/03b-pipeline-result.png)
 
-Every completed run returns a `Review` object (`src/models/review.py`) that holds either the finished recommendation memo or, if a stage fails after retrying, the failed stage and escalation reason for human review.
+Every completed run returns a `Review` object ([`src/models/review.py`](https://github.com/devangb3/Underwriting-Agent/blob/7ca951a932f4a19027d7848f42a75cca45eb8f4f/src/models/review.py)) that holds either the finished recommendation memo or, if a stage fails after retrying, the failed stage and escalation reason for human review.
 
-`src/models/review.py`
+[`src/models/review.py`](https://github.com/devangb3/Underwriting-Agent/blob/7ca951a932f4a19027d7848f42a75cca45eb8f4f/src/models/review.py)
 
 ```python
 class Review(BaseModel):
@@ -256,51 +306,57 @@ uv run --locked --env-file .env python -m src.views.review --as-of 2026-11-11 \
 
 ## 4. Tracing implementation
 
-Every review is traced with OpenTelemetry and exported to Phoenix over OTLP/HTTP so each step can be audited end-to-end:
+Every review is traced with OpenTelemetry and exported to Phoenix over OTLP/HTTP. The [tracing implementation](https://github.com/devangb3/Underwriting-Agent/blob/7ca951a932f4a19027d7848f42a75cca45eb8f4f/src/observability.py) records these spans:
 
 - **Root span (`underwriting.review`):** Wraps the entire case review, attaches the `case_id`, and records total end-to-end latency.
-- **Stage spans:** An agent decorator wraps each of the four stages to capture the agent name, its exact input and output, and its elapsed duration.
-- **Model and tool spans:** Nested inside each stage to log every LLM request, tool call, prompt/output token count, and provider-reported cost.
+- **Stage spans:** An agent decorator wraps each of the four stages to capture its name, selected domain inputs, output, and elapsed duration.
+- **Model and tool spans:** Child spans record individual model requests and evidence tool calls. The model spans also record prompt tokens, completion tokens, and provider-reported cost.
 
-Inside the OpenRouter provider (`src/providers/openrouter.py`), token usage and cost are recorded on the span immediately after the HTTP response arrives—before schema validation runs. That ensures any response rejected by validation still counts toward observed cost.
+Inside the OpenRouter provider ([`src/providers/openrouter.py`](https://github.com/devangb3/Underwriting-Agent/blob/7ca951a932f4a19027d7848f42a75cca45eb8f4f/src/providers/openrouter.py)), every structured and tool-calling request goes through `_call_with_fallback`. Token usage and cost are recorded on the span by `record_model_response` as soon as the HTTP response arrives, before `parse(body)` validates it. That way a response rejected by validation still counts toward observed cost. If the primary model fails, the fallback model's call gets its own LLM span with its own usage.
 
-![src/observability.py · lines 21–49](misc/screenshots/04a-tracing-export.png)
+![src/observability.py · lines 22–49](misc/screenshots/04a-tracing-export.png)
 
-![src/observability.py · lines 51–78](misc/screenshots/04b-stage-spans.png)
+![src/observability.py · lines 52–78](misc/screenshots/04b-stage-spans.png)
 
-![src/observability.py · lines 116–141](misc/screenshots/04c-provider-usage.png)
+![src/observability.py · lines 118–141](misc/screenshots/04c-provider-usage.png)
 
-`src/providers/openrouter.py`
+[`src/providers/openrouter.py`](https://github.com/devangb3/Underwriting-Agent/blob/7ca951a932f4a19027d7848f42a75cca45eb8f4f/src/providers/openrouter.py)
 
 ```python
-    def tool_turn(
-        self, messages: list[Message], tools: list[Message], final_schema: Message
-    ) -> ToolTurn:
-        payload: Message = {
-            "model": self._model,
-            "messages": messages,
-            "tools": tools,
-            "tool_choice": "auto",
-            "provider": {"require_parameters": True, "ignore": ["azure"]},
-            "max_completion_tokens": 2048,
-            "response_format": {
-                "type": "json_schema",
-                "json_schema": {
-                    "name": "research_findings",
-                    "strict": True,
-                    "schema": final_schema,
-                },
-            },
-        }
-        with model_span(self._model, messages) as span:
-            body = self._request(payload)
-            record_model_response(span, body)
-            return _parse_turn(body)
+    def _call_with_fallback[T](
+        self,
+        messages: list[Message],
+        payload: dict[str, object],
+        parse: Callable[[object], T],
+    ) -> T:
+        responded_model: str | None = None
+        try:
+            with model_span(self._model, messages) as span:
+                body = self._request(payload)
+                if isinstance(body, dict):
+                    model = body.get("model")
+                    if isinstance(model, str):
+                        responded_model = model
+                record_model_response(span, body)
+                return parse(body)
+        except OpenRouterError:
+            if self._fallback_model is None or responded_model == self._fallback_model:
+                raise
+            fallback_payload = {
+                key: value for key, value in payload.items() if key != "models"
+            }
+            fallback_payload["model"] = self._fallback_model
+            with model_span(self._fallback_model, messages) as span:
+                body = self._request(fallback_payload)
+                record_model_response(span, body)
+                return parse(body)
 ```
 
 ## 5. Completed traces for three mock applications
 
 Three insurance applications below were run through the full four-stage CLI pipeline using the same evidence cutoff date (**November 11, 2026**) and exported from Phoenix. Each trace captures all four agent spans along with every nested model call, tool call, duration, token count, and cost. Also added a fourth run to show an insurance denial.
+
+The PDF includes the complete Phoenix span exports as embedded attachments. Open the attachments panel in a PDF reader to find `b12.json`, `f24.json`, and `d17.json`. These files contain the full inputs and outputs shown in the screenshots.
 
 ### B12 · Juniper Oven Bakery — **APPROVE**
 
@@ -346,7 +402,7 @@ Recommendation    7.99 s   2   6,091     912  $0.02267450
 - **Intake:** Extracted the applicant's claims for premises `F24`, including the reported `F2` interlock failure (no repair date stated).
 - **Enrichment:** Gathered records `FI1`, `FI0`, `FW2`, `FD2`, `FO2`, `FR8`, `FT9`, `FS1`, `FL1`, and `FA1`, uncovering that official order `F-318` remained open (`FO2`, `FR8`).
 - **Risk scoring:** Scored the validated evidence packet under the R1 rubric, producing a score range of `[4, 14]`.
-- **Recommendation:** Issued **REFER** to a human underwriter under policy P1's `identity_or_order` rule. Because official order `F-318` was still open, policy's first-priority referral rule took precedence over the active-failure denial rule.
+- **Recommendation:** The optimizer's first model response was truncated. The retry produced a memo that the evaluator accepted. The memo issued **REFER** under policy P1's `identity_or_order` rule because open order `F-318` took precedence over the active-failure denial rule.
 
 ```text
 Stage            Elapsed   LLM  Prompt   Output   USD
@@ -393,6 +449,8 @@ This case completed all four stages and returned **DENY** under policy P1's `act
 
 Each case's total cost is the sum of the provider-reported `llm.cost.total` across every model call in the trace (including optimizer drafts and evaluator review rounds). Every observed model call reported both token counts and provider cost. End-to-end latency is the total elapsed time of the root `underwriting.review` span.
 
+The Phoenix screenshots display the UI's cost estimates. The calculations below use the exact provider charges recorded in the exported spans.
+
 ```text
 Case     Prompt   Output   Model cost    Case elapsed
 B12     23,953    2,668  $0.04279255    38.54 s
@@ -406,8 +464,8 @@ Across the three November 11 applications, total model spend was **$0.17040**, a
 
 Tracing also pinpoints the primary bottlenecks across the three cases:
 
-- **Latency bottleneck — Enrichment (~43% of total time):** Enrichment took 19.89–27.21 s per case (68.15 s of 157.45 s total) because it runs 6–7 sequential model and MCP tool turns. Parallelizing independent lookups or caching premises records would yield the largest speed gain.
-- **Cost bottleneck — Recommendation (~61% of total spend):** Recommendation accounted for $0.10406 of $0.17040 total because the evaluator–optimizer loop sends the full evidence packet across 2–4 model calls. Encoding policy P1's rule precedence in Python would cut per-case spend by more than half.
+- **Latency bottleneck — Enrichment (~43% of total time):** Enrichment took 19.89–27.21 s per case (about 68.2 s of 157.44 s total) and made 6–7 sequential model calls interleaved with MCP tool calls. Parallelizing independent lookups or caching premises records would target the slowest stage.
+- **Cost bottleneck — Recommendation (~61% of total spend):** Recommendation accounted for $0.10406 of $0.17040 total because the evaluator–optimizer loop sends the full evidence packet across 2–4 model calls. Across these three cases, replacing every Recommendation model call with Python policy logic and templated memos would have avoided $0.10406, or 61.07% of model spend, assuming the other stages ran unchanged. If drafting or evaluation still uses a model, the savings depend on the cost of those remaining calls.
 
 **Real-time vs. batch suitability:**
 
@@ -419,34 +477,60 @@ Tracing also pinpoints the primary bottlenecks across the three cases:
 
 The pipeline uses a **retry-then-escalate** strategy so temporary provider errors can recover automatically, while persistent failures stop cleanly and flag the case for human review instead of crashing or silently returning an incomplete decision.
 
-In `tests/test_pipeline.py`, an integration test injects a persistent `TimeoutError` (`"provider unavailable"`) into Intake. Using the same controller as the batch CLI, the test verifies four behaviors:
+In [`tests/test_pipeline.py`](https://github.com/devangb3/Underwriting-Agent/blob/7ca951a932f4a19027d7848f42a75cca45eb8f4f/tests/test_pipeline.py), a shared Arrange/Act helper injects a persistent `TimeoutError` (`"provider unavailable"`) into Intake and runs it through the same controller as the batch CLI. Five one-assertion tests then verify each behavior:
 1. Intake retries once (2 total attempts).
 2. The pipeline does not crash; it returns a `Review` with `failed_stage="intake"` and `escalation="provider unavailable"`.
 3. No recommendation memo is produced (`memo=None`).
 4. Zero downstream model calls are made to Enrichment, Risk scoring, or Recommendation.
 
-`tests/test_pipeline.py`
+(Behavior 2 is covered by two tests: one for `failed_stage` and one for `escalation`.)
+
+[`tests/test_pipeline.py`](https://github.com/devangb3/Underwriting-Agent/blob/7ca951a932f4a19027d7848f42a75cca45eb8f4f/tests/test_pipeline.py)
 
 ```python
-def test_pipeline_retries_intake_timeout_then_stops():
+def _pipeline_on_intake_timeout():
     intake, downstream = Mock(), Mock()
     intake.complete.side_effect = TimeoutError("provider unavailable")
     models = ReviewModels(intake, downstream, downstream, downstream, downstream)
 
     review = run_review("Application", CUTOFF, models)
 
-    assert (
-        intake.complete.call_count,
-        review.failed_stage,
-        review.escalation,
-        review.memo,
-        downstream.mock_calls,
-    ) == (2, "intake", "provider unavailable", None, [])
+    return intake, review, downstream
+
+
+def test_pipeline_on_intake_timeout_retries_once():
+    intake, _, _ = _pipeline_on_intake_timeout()
+
+    assert intake.complete.call_count == 2
+
+
+def test_pipeline_on_intake_timeout_fails_at_intake():
+    _, review, _ = _pipeline_on_intake_timeout()
+
+    assert review.failed_stage == "intake"
+
+
+def test_pipeline_on_intake_timeout_reports_provider_error():
+    _, review, _ = _pipeline_on_intake_timeout()
+
+    assert review.escalation == "provider unavailable"
+
+
+def test_pipeline_on_intake_timeout_withholds_memo():
+    _, review, _ = _pipeline_on_intake_timeout()
+
+    assert review.memo is None
+
+
+def test_pipeline_on_intake_timeout_skips_downstream():
+    _, _, downstream = _pipeline_on_intake_timeout()
+
+    assert downstream.mock_calls == []
 ```
 
-In `src/retry.py`, transient provider errors (`ModelError`, `TimeoutError`) are retried up to `config.MAX_RETRIES` times with exponential backoff (`RETRY_BACKOFF_SECONDS * 2**attempt`) before letting the failure propagate. Intake wraps its extraction call with `with_retries(extract, (ModelError, TimeoutError, IntakeError))`, and if all attempts fail, the exception propagates to the pipeline controller (shown in Section 3), which catches it and records the failed stage and escalation reason for human review.
+In [`src/retry.py`](https://github.com/devangb3/Underwriting-Agent/blob/7ca951a932f4a19027d7848f42a75cca45eb8f4f/src/retry.py), transient provider errors (`ModelError`, `TimeoutError`) are retried up to `config.MAX_RETRIES` times with exponential backoff (`RETRY_BACKOFF_SECONDS * 2**attempt`) before letting the failure propagate. Intake wraps its extraction call with `with_retries(extract, (ModelError, TimeoutError, IntakeError))`, and if all attempts fail, the exception propagates to the pipeline controller (shown in Section 3), which catches it and records the failed stage and escalation reason for human review.
 
-`src/retry.py`
+[`src/retry.py`](https://github.com/devangb3/Underwriting-Agent/blob/7ca951a932f4a19027d7848f42a75cca45eb8f4f/src/retry.py)
 
 ```python
 def backoff_delay(attempt: int, base: float | None = None) -> float:
@@ -473,22 +557,24 @@ def with_retries[T](
 
 To demonstrate this end-to-end, the B12 controller run below injected a timeout on every Intake call, printing each attempt followed by the escalated `Review` and confirmation that zero downstream calls occurred.
 
-![Terminal screenshot of the B12 failure run showing both attempts, escalation, zero downstream calls and the passing controller test.](misc/screenshots/07a-intake-retry-escalation.png)
+![Terminal screenshot of the B12 failure run showing both attempts, escalation and zero downstream calls, followed by the five passing intake-timeout controller tests.](misc/screenshots/07a-intake-retry-escalation.png)
 
-![Terminal output showing the enrichment transport timeout and recommendation provider timeout tests passing.](misc/screenshots/07b-timeout-tests.png)
+The same retry-then-escalate behavior is tested in the other stages. The evidence transport retries and then raises (`EvidenceClientError`), risk scoring raises `ScoringError` after one retry, and recommendation withholds the memo and reports the escalation after retrying the optimizer.
+
+![Terminal output showing the enrichment transport, risk scoring and recommendation provider timeout tests passing.](misc/screenshots/07b-timeout-tests.png)
 
 
 ## 8. Passing pipeline runs
 
-### Local pipeline and integration tests
+### Local test suite
 
-![Completed B12 review and local integration test](misc/screenshots/08-local.png)
+![Full local pytest run: 375 tests passed.](misc/screenshots/08-local.png)
 
-The screenshot above shows a completed end-to-end B12 review returning an approval memo alongside the local integration test, which exercises all four stages across `B12`, `F24`, and `D17` using scripted model responses.
+The full local suite passes (375 tests). It includes the pipeline integration tests in [`tests/test_pipeline.py`](https://github.com/devangb3/Underwriting-Agent/blob/7ca951a932f4a19027d7848f42a75cca45eb8f4f/tests/test_pipeline.py), which run all four stages through the controller with scripted model responses. The live end-to-end runs (B12 approval, F24 and D17 referrals, and the D17 denial) are shown in Section 5.
 
 ### GitHub Actions CI
 
-GitHub Actions CI run #48 passed on `feat/agent-improvements` at commit `047ad91` (`feat: enhance retry mechanism with exponential backoff and introduce evidence gateway for improved error handling`) in [devangb3/Underwriting-Agent](https://github.com/devangb3/Underwriting-Agent). The `checks` job finished in 11 seconds and passed every step: locked dependency sync (`uv sync --locked`), Ruff formatting and linting, static type checking (`ty`), and the full `pytest` suite (371 tests).
+[GitHub Actions CI run #48](https://github.com/devangb3/Underwriting-Agent/actions/runs/47462315136) ([pull request #9](https://github.com/devangb3/Underwriting-Agent/pull/9)) passed on `feat/agent-improvements` at commit `047ad91` in [devangb3/Underwriting-Agent](https://github.com/devangb3/Underwriting-Agent). The `checks` job finished in 11 seconds and passed every step: locked dependency sync (`uv sync --locked`), Ruff formatting and linting, static type checking (`ty`), and the full `pytest` suite (371 tests at that commit). After PR #9 merged, [CI run #51](https://github.com/devangb3/Underwriting-Agent/actions/runs/47464545426) passed on `main` at the [submitted commit `7ca951a`](https://github.com/devangb3/Underwriting-Agent/commit/7ca951a932f4a19027d7848f42a75cca45eb8f4f), with all 375 tests passing.
 
 ![Passing steps in the checks job for GitHub Actions run #48.](misc/screenshots/ci-latest.png)
 
@@ -514,3 +600,40 @@ Each review also separates **short-term (working) memory** from **long-term pers
 **Apply recommendation policy in code.** The rubric also required an LLM to reason about the final recommendation. Our policy has an explicit rule order. For Copper Basket, an open official order requires referral even when an equipment failure also supports denial. We would encode that precedence in a decision table that returns the outcome, controlling rule, and evidence IDs. A template could produce the memo for routine cases. An underwriter would handle cases the policy leaves unresolved.
 
 **Retry according to the failure.** The lab asked us to demonstrate retry-then-escalate, which fits the simulated provider timeout. In an operational workflow, we would retry temporary service failures, send invalid input back for correction, and request the missing document when the evidence is incomplete. Rerunning Maple Diner’s November 11 lookup could never produce a certificate first available on November 12. A new review would make sense once that evidence arrived.
+
+### Four-agent and single-agent benchmark
+
+We ran 27 live model experiments, including six underwriting cases across three configurations and additional policy-change and guardrail checks. Both single-agent baselines received the same domain rules, MCP evidence tools, R1 rubric and P1 policy. One used `openai/gpt-6.1-terra` and the other used `anthropic/claude-sonnet-5.5`. The four-agent pipeline used Terra for the first three stages, Sonnet for drafting and `openai/gpt-6.2-sol` for independent review. See the [pipeline architecture](https://github.com/devangb3/Underwriting-Agent/blob/7ca951a932f4a19027d7848f42a75cca45eb8f4f/docs/architecture.md) and [underwriting design](https://github.com/devangb3/Underwriting-Agent/blob/7ca951a932f4a19027d7848f42a75cca45eb8f4f/docs/underwriting-design.md).
+
+![Live benchmark comparison across the four-agent pipeline and both single-agent baselines.](docs/architecture-comparison.svg)
+
+| Metric (6-Case Live Benchmark) | Four-Agent Pipeline (`terra` + `sonnet-5.5` + `gpt-6.2-sol`) | Single Agent (`gpt-6.1-terra`) | Single Agent (`claude-sonnet-5.5`) |
+| --- | --- | --- | --- |
+| **Decision, Rule & Expected R1 Score or Range** | **6 / 6 (100%)** *(Python-scored)* | **6 / 6 (100%)** *(LLM-scored)* | **6 / 6 (100%)** *(LLM-scored)* |
+| **Complete 4-Factor Underwriter Memo** | **6 / 6 (100%)** *(289 words avg)* | **2 / 6 (33.3%)** *(56 words avg)* | **6 / 6 (100%)** *(155 words avg)* |
+| **Average Model Cost per Case** | **`$0.0577`** (`$57.65` / 1k) | `$0.0128` (`$12.76` / 1k) | `$0.1070` (`$106.98` / 1k) |
+| **Average End-to-End Latency** | `48.24 s` | `22.51 s` | `25.15 s` |
+| **Avg LLM Calls / MCP Tool Calls** | `13.2` LLM / `18.2` MCP | `6.5` LLM / `17.7` MCP | `6.0` LLM / `11.0` MCP |
+| **Policy Change (`P1` → `P2`) Re-Run** | **`15.7 s` · `0` MCP calls (score locked)** | `23.1 s` · `18` MCP calls (full rerun) | `22.7 s` · `12` MCP calls (`$0.124` rerun) |
+| **Tenant / Cutoff / Citation Guardrails** | **Enforced in Python code** | System-prompt instructions only | System-prompt instructions only |
+
+The four-agent pipeline produced complete memos on all six cases and cost 46% less than the Sonnet baseline. Both single-agent baselines responded faster. This comparison measures the tested configurations on six cases, combining differences in model choice, orchestration and validation. A single-agent implementation can also enforce deterministic checks and reuse saved findings.
+
+- **Model routing concentrated spend on memo review.** Intake, Enrichment and Risk Scoring averaged $0.0228 per case using Terra. The Terra-only baseline omitted exhaust and loss-history citations in four cases, including the adjuster's finding that dishwasher steam caused Copper Basket's reopened smoke claim.
+- **Code-enforced evidence checks.** Intake converts applicant prose into typed claims. The pipeline verifies premises identity, fixes the evidence cutoff for the review, checks citations against records opened by tools and calculates rubric totals in Python. The address-mismatch experiment stopped in 5.19 seconds with zero private records opened.
+- **Independent cross-model quality control.** In **3 of 6 benchmark cases (50%)**, the `gpt-6.2-sol` evaluator caught framing or completeness issues in `claude-sonnet-5.5`'s first draft (for example, correcting a referral that asked the broker for a *"passing"* certificate so it instead requested the documented test result and mapped pass, fail, and untested outcomes) before a human underwriter ever saw the file.
+- **Zero-lookup policy agility and stage-level recovery.** When we tightened carrier policy from `P1` (approval cap `<= 6`) to `P2` (cap `<= 2`) on Maple Diner's November 12 file, re-running `Recommendation` alone flipped `APPROVE` to `REFER (above_cap)` in `15.74 s` with **zero MCP calls** and provable score invariance (`[4]`), whereas single agents had to re-run all `12–18` external MCP lookups from scratch. After a Stage 4 provider failure, the controller returns the premises ID and assessment with the escalation. A recommendation-only rerun also needs the saved case packet. The typed application handoff lets the web interview reuse the downstream stages.
+
+
+#### Benchmark cases and scoring
+
+Memo completeness required evidence for cooking exposure, suppression, exhaust and three-year loss history. All configurations matched the expected decision and controlling rule in each case. For F24, the score check accepted any supported range containing 14.
+
+| Test case | Expected decision and R1 result | Memo factors omitted by the Terra baseline |
+| --- | --- | --- |
+| B12 bakery with verified controls | Approve, `[0]` | None |
+| F24 with an open official order | Refer, score or range includes `14` | Exhaust and loss history |
+| D17 with an unverified repair | Refer, `[4, 14]` | Exhaust and loss history |
+| D17 with the next day's field certificate | Approve, `[4]` | None |
+| D17 with a witnessed failure during active use | Deny, `[14]` | Exhaust and loss history |
+| D17 with a claim citing the wrong appliance's test | Refer, `[4, 14]` | Exhaust and loss history |
