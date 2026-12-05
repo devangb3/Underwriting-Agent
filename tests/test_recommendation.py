@@ -8,6 +8,7 @@ from unittest.mock import Mock
 import pytest
 
 from src.agents.recommendation.agent import Result, recommendation_agent
+from src.agents.recommendation.policy import Policy, PolicyError, load_policy
 from src.agents.risk_scoring.records import Case, RecordError, RecordStore
 from src.agents.risk_scoring.rubric import Finding, Findings, Scenario, calculate
 from src.models.language_model import Completion
@@ -21,9 +22,13 @@ class _TextModel:
     def __init__(self, respond: Callable[[str], Completion]):
         self._respond = respond
         self.calls = 0
+        self.instructions: list[str] = []
+        self.texts: list[str] = []
 
     def complete_text(self, *, instructions: str, text: str) -> Completion:
         self.calls += 1
+        self.instructions.append(instructions)
+        self.texts.append(text)
         return self._respond(text)
 
 
@@ -273,3 +278,84 @@ def test_saved_case_scoring_cli_prints_assessment(
     _, _, assessment = _saved_case_scoring_cli(bakery, monkeypatch, tmp_path)
 
     assert json.loads(capsys.readouterr().out) == assessment.model_dump(mode="json")
+
+
+CUSTOM_POLICY = Policy(
+    version="P2",
+    instructions="Approve complete assessments scoring three or less.",
+)
+
+
+def _recommendation_with_custom_policy(bakery):
+    optimizer = _TextModel(lambda _: _completion("optimizer", APPROVE))
+    evaluator = _TextModel(lambda _: ACCEPT)
+
+    result = recommendation_agent(*bakery, optimizer, evaluator, policy=CUSTOM_POLICY)
+
+    return result, optimizer, evaluator
+
+
+def test_load_policy_default_version_loads_p1():
+    policy = load_policy("P1")
+
+    assert policy.version == "P1"
+
+
+def test_load_policy_custom_directory_loads_custom_policy(tmp_path):
+    (tmp_path / "P2.txt").write_text("Approve score three or less.", encoding="utf-8")
+
+    policy = load_policy("P2", policies_dir=tmp_path)
+
+    assert policy == Policy(version="P2", instructions="Approve score three or less.")
+
+
+def test_load_policy_unknown_version_raises_policy_error(tmp_path):
+    with pytest.raises(PolicyError, match="Unknown policy version"):
+        load_policy("P99", policies_dir=tmp_path)
+
+
+@pytest.mark.parametrize(
+    "version",
+    ["", "   ", "../optimize", "P1/nested"],
+    ids=["empty", "whitespace", "path-traversal", "slash"],
+)
+def test_load_policy_invalid_version_raises_policy_error(version):
+    with pytest.raises(PolicyError, match="Invalid policy version"):
+        load_policy(version)
+
+
+@pytest.mark.parametrize(
+    ("version", "instructions", "message"),
+    [
+        (" ", "Approve <= 3.", "version must be non-empty"),
+        ("P2", "   ", "instructions must be non-empty"),
+    ],
+    ids=["blank-version", "blank-instructions"],
+)
+def test_policy_invalid_config_raises_policy_error(version, instructions, message):
+    with pytest.raises(PolicyError, match=message):
+        Policy(version=version, instructions=instructions)
+
+
+def test_recommendation_custom_policy_records_policy_version(bakery):
+    result, _, _ = _recommendation_with_custom_policy(bakery)
+
+    assert result.policy == "P2"
+
+
+def test_recommendation_custom_policy_sends_instructions_to_optimizer(bakery):
+    _, optimizer, _ = _recommendation_with_custom_policy(bakery)
+
+    assert CUSTOM_POLICY.instructions in optimizer.instructions[0]
+
+
+def test_recommendation_custom_policy_sends_instructions_to_evaluator(bakery):
+    _, _, evaluator = _recommendation_with_custom_policy(bakery)
+
+    assert CUSTOM_POLICY.instructions in evaluator.instructions[0]
+
+
+def test_recommendation_custom_policy_sends_version_in_payload(bakery):
+    _, optimizer, _ = _recommendation_with_custom_policy(bakery)
+
+    assert json.loads(optimizer.texts[0])["policy"] == "P2"

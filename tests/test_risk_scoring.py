@@ -8,6 +8,7 @@ import pytest
 
 from src.agents.risk_scoring.agent import ScoringError, score_risk
 from src.agents.risk_scoring.records import Case, ReadRequest, RecordError, RecordStore
+from src.agents.risk_scoring.rubric import POINTS, R1, Rubric, RubricError, get_rubric
 from src.models.tool_chat import Message, ToolTurn
 
 PACKETS = Path(__file__).resolve().parents[1] / "examples" / "risk_scoring"
@@ -420,3 +421,115 @@ def test_score_risk_with_unknown_tool_returns_feedback():
     assert json.loads(str(model.requests[-1][-1]["content"])) == {
         "error": "Unknown scoring tool."
     }
+
+
+CUSTOM_RUBRIC = Rubric(
+    version="R2",
+    points={
+        "cooking": {"oven_reheat": 1, "open_flame": 3, "frying_wok_solid_fuel": 6},
+        "suppression": {"current": 0, "inapplicable": 0, "failed": 12},
+        "exhaust": {"current": 0, "inapplicable": 0, "overdue_or_defective": 4},
+        "losses": {"zero": 0, "one": 2, "two_or_more": 5},
+    },
+    instructions="Apply R2 weighting notes.",
+)
+
+
+def _score_bakery_with_custom_rubric():
+    case = _packet("B12")
+    model = _scoring_model(
+        "oven_reheat",
+        ["BI1", "BA2"],
+        ["BS1", "BT2"],
+        ["BH1"],
+        "BL1",
+        ["current"],
+        ("Three claim-free years.", None),
+        ["zero"],
+    )
+
+    assessment = score_risk(case, model, rubric=CUSTOM_RUBRIC)
+
+    return assessment, model
+
+
+def test_get_rubric_known_version_returns_rubric():
+    rubric = get_rubric("R1")
+
+    assert rubric == R1
+
+
+def test_get_rubric_unknown_version_raises_rubric_error():
+    with pytest.raises(RubricError, match="Unknown rubric version"):
+        get_rubric("R99")
+
+
+@pytest.mark.parametrize(
+    ("version", "points", "instructions", "message"),
+    [
+        (" ", POINTS, None, "version must be non-empty"),
+        (
+            "R2",
+            {k: v for k, v in POINTS.items() if k != "losses"},
+            None,
+            "missing factor 'losses'",
+        ),
+        (
+            "R2",
+            {**POINTS, "cooking": {"oven_reheat": 0, "open_flame": 2}},
+            None,
+            "missing category 'cooking.frying_wok_solid_fuel'",
+        ),
+        (
+            "R2",
+            {**POINTS, "losses": {"zero": -1, "one": 1, "two_or_more": 3}},
+            None,
+            "non-negative integer",
+        ),
+        (
+            "R2",
+            {**POINTS, "losses": {"zero": True, "one": 1, "two_or_more": 3}},
+            None,
+            "non-negative integer",
+        ),
+        ("R2", POINTS, "   ", "instructions must be non-empty"),
+    ],
+    ids=[
+        "blank-version",
+        "missing-factor",
+        "missing-category",
+        "negative-weight",
+        "boolean-weight",
+        "blank-instructions",
+    ],
+)
+def test_rubric_invalid_config_raises_rubric_error(
+    version, points, instructions, message
+):
+    with pytest.raises(RubricError, match=message):
+        Rubric(version=version, points=points, instructions=instructions)
+
+
+def test_score_risk_custom_rubric_records_rubric_version():
+    assessment, _ = _score_bakery_with_custom_rubric()
+
+    assert assessment.rubric == "R2"
+
+
+def test_score_risk_custom_rubric_uses_custom_weights():
+    assessment, _ = _score_bakery_with_custom_rubric()
+
+    assert assessment.possible_totals == [1]
+
+
+def test_score_risk_custom_rubric_appends_custom_instructions():
+    _, model = _score_bakery_with_custom_rubric()
+
+    assert "Apply R2 weighting notes." in str(model.requests[0][0]["content"])
+
+
+def test_score_risk_custom_rubric_sends_rubric_version_in_request():
+    _, model = _score_bakery_with_custom_rubric()
+    payload = json.loads(str(model.requests[0][1]["content"]))
+
+    assert payload["rubric"] == "R2"

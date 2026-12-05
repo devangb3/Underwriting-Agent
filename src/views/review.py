@@ -5,6 +5,12 @@ from argparse import ArgumentParser
 from datetime import date
 from pathlib import Path
 
+from src.agents.recommendation.policy import (
+    DEFAULT_POLICY_VERSION,
+    PolicyError,
+    load_policy,
+)
+from src.agents.risk_scoring.rubric import DEFAULT_RUBRIC, RubricError, get_rubric
 from src.controllers.pipeline import run_review
 from src.observability import configure_tracing
 from src.providers.openrouter import OpenRouterError
@@ -18,10 +24,14 @@ def main() -> None:
         "applications", nargs="+", type=Path, help="UTF-8 application text files"
     )
     parser.add_argument("--as-of", type=date.fromisoformat, required=True)
+    parser.add_argument("--rubric", default=DEFAULT_RUBRIC.version)
+    parser.add_argument("--policy", default=DEFAULT_POLICY_VERSION)
     with parse_with_limits(parser, *LIMITS) as args:
         try:
+            rubric = get_rubric(args.rubric)
+            policy = load_policy(args.policy)
             models = review_models()
-        except OpenRouterError as error:
+        except (RubricError, PolicyError, OpenRouterError) as error:
             parser.exit(2, f"{error}\n")
         configure_tracing()
         failed = False
@@ -32,7 +42,9 @@ def main() -> None:
                 print(json.dumps({"file": str(path), "error": str(error)}), flush=True)
                 failed = True
                 continue
-            review = run_review(narrative, args.as_of, models)
+            review = run_review(
+                narrative, args.as_of, models, rubric=rubric, policy=policy
+            )
             print(
                 json.dumps({"file": str(path), **review.model_dump(mode="json")}),
                 flush=True,

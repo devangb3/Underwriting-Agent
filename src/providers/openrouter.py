@@ -95,7 +95,6 @@ class OpenRouter:
         payload: dict[str, object] = {
             "model": self._model,
             "messages": messages,
-            "max_completion_tokens": 1024,
             "provider": {"require_parameters": True, "ignore": ["azure"]},
         }
         if schema is not None:
