@@ -14,7 +14,7 @@ from src.agents.risk_scoring.rubric import (
 )
 from src.models.language_model import ModelError
 from src.models.tool_chat import Message, ToolModel
-from src.observability import observed, tool_span
+from src.observability import observed, record_value, tool_span
 from src.retry import wait_before_retry
 
 PROMPT = Path(__file__).parent / "prompts" / "score.txt"
@@ -85,8 +85,7 @@ def score_risk(
                         ReadRequest.model_validate_json(call.function.arguments)
                     )
                     content = json.dumps([r.model_dump(mode="json") for r in rows])
-                    span.set_attribute("output.value", content)
-                    span.set_attribute("output.mime_type", "application/json")
+                    record_value(span, "output", content)
             except ValueError as error:
                 content = json.dumps({"error": str(error)})
             messages.append(

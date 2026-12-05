@@ -202,7 +202,7 @@ def test_pipeline_on_intake_timeout_fails_at_intake():
 def test_pipeline_on_intake_timeout_reports_provider_error():
     _, review, _ = _pipeline_on_intake_timeout()
 
-    assert review.escalation == "provider unavailable"
+    assert review.escalation == "Automated intake could not complete."
 
 
 def test_pipeline_on_intake_timeout_withholds_memo():
@@ -441,3 +441,39 @@ def test_pipeline_on_evidence_error_escalates_at_enrichment():
     review = run_review(application, CUTOFF, models, evidence=_UnavailableGateway())
 
     assert review.failed_stage == "enrichment"
+
+
+@pytest.mark.parametrize(
+    ("target", "stage"),
+    [
+        ("extract_application", "intake"),
+        ("research", "enrichment"),
+        ("score_risk", "risk_scoring"),
+        ("recommendation_agent", "recommendation"),
+    ],
+)
+def test_unexpected_stage_failure_withholds_memo(monkeypatch, target, stage):
+    from src.controllers import pipeline
+
+    report = Mock(premises_id="B12")
+    report.model_dump.return_value = {}
+    assessment = None
+    monkeypatch.setattr(
+        pipeline, "extract_application", Mock(return_value=(Mock(), None))
+    )
+    monkeypatch.setattr(pipeline, "research", Mock(return_value=report))
+    monkeypatch.setattr(pipeline, "Case", Mock())
+    monkeypatch.setattr(pipeline, "score_risk", Mock(return_value=assessment))
+    monkeypatch.setattr(
+        pipeline, target, Mock(side_effect=RuntimeError("private input"))
+    )
+    models = ReviewModels(*(Mock() for _ in range(5)))
+
+    result = run_review("Application", CUTOFF, models, case_id="test-case")
+
+    assert (result.case_id, result.failed_stage, result.memo, result.escalation) == (
+        "test-case",
+        stage,
+        None,
+        "An unexpected processing error requires an underwriter.",
+    )

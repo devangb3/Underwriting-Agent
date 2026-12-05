@@ -43,3 +43,9 @@ Delivery is **at least once**. If a worker crashes after a model responds but be
 Start with one job table and a bounded worker pool that processes independent cases in parallel. Per-stage concurrency limits can protect slow inspection services or model rate limits. Monitor queue depth and the age of the oldest ready job. When the service hits its intake limit, return a retryable error instead of accepting more work.
 
 Trace every attempt by case, review version, stage, and attempt number. Record input and output references, queue wait time, run duration, outcome, and token usage. Include retry tokens in total case cost, and mark usage as unknown if a worker loses a response. Measure end-to-end latency from application acceptance to final decision or human escalation, including queue waits and retry delays.
+
+## Runtime failure handling
+
+The controller stops the current case and withholds its memo on a stage failure. The web and batch entry points keep independent requests and files isolated. Responses carry a case or request ID, and diagnostic logs use that ID and the failed operation.
+
+Phoenix records model and operational metadata by default. Set `UNDERWRITING_TRACE_PAYLOADS=1` to include payloads in a controlled environment with synthetic data.

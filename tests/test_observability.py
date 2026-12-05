@@ -17,6 +17,7 @@ from src.providers.openrouter import OpenRouter, OpenRouterError
 
 @pytest.fixture
 def spans(monkeypatch):
+    monkeypatch.setenv("UNDERWRITING_TRACE_PAYLOADS", "1")
     exporter = InMemorySpanExporter()
     provider = TracerProvider()
     provider.add_span_processor(SimpleSpanProcessor(exporter))
@@ -236,10 +237,8 @@ def test_span_serializes_domain_values_without_attachment_bytes(spans):
     ]
 
 
-@pytest.mark.usefixtures("spans")
-def test_unsupported_trace_value_reports_type():
-    with (
-        observability.tracer.start_as_current_span("case") as span,
-        pytest.raises(TypeError, match="Unsupported span attribute: set"),
-    ):
+def test_unsupported_trace_value_is_logged_without_failing(spans, caplog):
+    with observability.tracer.start_as_current_span("case") as span:
         observability.record_value(span, "input", {"unsupported"})
+
+    assert "exception=TypeError" in caplog.text
