@@ -12,6 +12,7 @@ from src.agents.recommendation.policy import (
     load_policy,
 )
 from src.agents.risk_scoring.rubric import DEFAULT_RUBRIC, RubricError, get_rubric
+from src.controllers.handoff import handoff
 from src.controllers.pipeline import run_review
 from src.models.language_model import ModelError
 from src.models.review import Review
@@ -54,20 +55,26 @@ def main() -> None:
                     policy=policy,
                     case_id=case_id,
                 )
-                result = review.model_dump(mode="json")
+
             except Exception as exc:
                 log_failure("batch case", exc, case_id)
-                result = Review(
+                review = Review(
                     case_id=case_id,
                     as_of=args.as_of,
                     escalation="An unexpected processing error requires an underwriter.",
                     failed_stage="intake",
-                ).model_dump(mode="json")
+                    reason_code="unexpected_error",
+                )
+            review = handoff(review, {"file": str(path), "narrative": narrative})
+            result = review.model_dump(mode="json")
             print(
                 json.dumps({"file": str(path), **result}),
                 flush=True,
             )
-            failed |= result["failed_stage"] is not None
+            failed |= (
+                review.failed_stage is not None
+                or review.handoff_status == "unavailable"
+            )
         if failed:
             parser.exit(1)
 

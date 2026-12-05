@@ -22,7 +22,7 @@ from src.agents.risk_scoring.rubric import (
 from src.models.domain import Application
 from src.models.evidence_gateway import EvidenceError, EvidenceGateway
 from src.models.language_model import ModelError
-from src.models.review import Review, ReviewModels, Stage
+from src.models.review import Review, ReviewModels, Stage, Verdict
 from src.observability import log_failure, record_value, tracer
 
 
@@ -40,6 +40,7 @@ def run_review(
     case_id = case_id or str(uuid4())
     site = None
     assessment = None
+    report = None
     stage: Stage = "intake"
     with tracer.start_as_current_span(
         "underwriting.review",
@@ -84,6 +85,9 @@ def run_review(
                 if decision.escalation is not None
                 else None,
                 failed_stage=stage if decision.escalation is not None else None,
+                reason_code="stage_failed"
+                if decision.escalation is not None
+                else ("policy_referral" if decision.verdict is Verdict.REFER else None),
             )
         except (
             IntakeError,
@@ -104,6 +108,7 @@ def run_review(
                 premises_id=site,
                 assessment=assessment,
                 escalation=f"Automated {stage.replace('_', ' ')} could not complete.",
+                reason_code="stage_failed",
                 failed_stage=stage,
             )
         except Exception as exc:
@@ -114,7 +119,13 @@ def run_review(
                 premises_id=site,
                 assessment=assessment,
                 escalation="An unexpected processing error requires an underwriter.",
+                reason_code="unexpected_error",
                 failed_stage=stage,
             )
+        if report is not None and review.reason_code is not None:
+            try:
+                review.retain_evidence(report.model_dump(mode="json"))
+            except Exception as exc:
+                log_failure("serialize review evidence", exc, case_id)
         record_value(span, "output", review)
         return review

@@ -12,6 +12,7 @@ COPY src src
 COPY mock_apis mock_apis
 COPY view view
 COPY examples/risk_scoring examples/risk_scoring
+RUN install -d -m 0700 -o 10001 -g 10001 /app/data/intake
 USER 10001:10001
 EXPOSE 48763
 CMD ["sh", "-c", "python -m mock_apis & exec python -m src.views.web --host 0.0.0.0"]
