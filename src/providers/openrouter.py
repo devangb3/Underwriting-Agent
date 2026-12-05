@@ -7,8 +7,6 @@ from typing import Self
 from urllib.error import HTTPError
 from urllib.request import Request, urlopen
 
-from opentelemetry import trace
-
 from src.models.language_model import Completion, ModelDocument, ModelError
 from src.models.schemas import JsonObject, LlmResponse, openrouter_json_schema
 from src.models.tool_chat import Message, ToolTurn
@@ -117,8 +115,7 @@ class OpenRouter:
                 "type": "json_schema",
                 "json_schema": {"name": schema_name, "strict": True, "schema": schema},
             }
-        with model_span(self._model, messages) as span:
-            return self._call_with_fallback(payload, _parse_completion, span)
+        return self._call_with_fallback(messages, payload, _parse_completion)
 
     def tool_turn(
         self,
@@ -145,24 +142,24 @@ class OpenRouter:
         }
         if self._fallback_model is not None:
             payload["models"] = [self._model, self._fallback_model]
-        with model_span(self._model, messages) as span:
-            return self._call_with_fallback(payload, _parse_turn, span)
+        return self._call_with_fallback(messages, payload, _parse_turn)
 
     def _call_with_fallback[T](
         self,
+        messages: list[Message],
         payload: dict[str, object],
         parse: Callable[[object], T],
-        span: trace.Span,
     ) -> T:
         responded_model: str | None = None
         try:
-            body = self._request(payload)
-            if isinstance(body, dict):
-                model = body.get("model")
-                if isinstance(model, str):
-                    responded_model = model
-            record_model_response(span, body)
-            return parse(body)
+            with model_span(self._model, messages) as span:
+                body = self._request(payload)
+                if isinstance(body, dict):
+                    model = body.get("model")
+                    if isinstance(model, str):
+                        responded_model = model
+                record_model_response(span, body)
+                return parse(body)
         except OpenRouterError:
             if self._fallback_model is None or responded_model == self._fallback_model:
                 raise
@@ -170,9 +167,10 @@ class OpenRouter:
                 key: value for key, value in payload.items() if key != "models"
             }
             fallback_payload["model"] = self._fallback_model
-            body = self._request(fallback_payload)
-            record_model_response(span, body)
-            return parse(body)
+            with model_span(self._fallback_model, messages) as span:
+                body = self._request(fallback_payload)
+                record_model_response(span, body)
+                return parse(body)
 
     def _request(self, payload: dict[str, object]) -> object:
         request = Request(

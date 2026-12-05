@@ -93,9 +93,9 @@ def _document_trace_on_provider_error(spans):
             response_model=ApplicationClaims,
         )
 
-    (span,) = spans.get_finished_spans()
+    primary, _fallback = spans.get_finished_spans()
 
-    return span
+    return primary
 
 
 def test_document_trace_on_provider_error_marks_span_error(spans):
@@ -129,9 +129,9 @@ def _completion_trace_on_truncation(spans):
     ):
         model.complete_text(instructions="review", text="B12")
 
-    (span,) = spans.get_finished_spans()
+    primary, _fallback = spans.get_finished_spans()
 
-    return span
+    return primary
 
 
 def test_completion_trace_on_truncation_marks_span_error(spans):
@@ -150,6 +150,54 @@ def test_completion_trace_on_truncation_retains_billed_cost(spans):
     span = _completion_trace_on_truncation(spans)
 
     assert span.attributes["llm.cost.total"] == 0.02
+
+
+def _fallback_recovery_trace(spans):
+    model = OpenRouter("fixture")
+    responses = [
+        {
+            "model": "openai/gpt-6.1-terra",
+            "choices": [{"finish_reason": "length", "message": {"content": "partial"}}],
+            "usage": {"prompt_tokens": 10, "completion_tokens": 30, "cost": 0.02},
+        },
+        {
+            "model": "google/gemini-4-neon",
+            "choices": [{"finish_reason": "stop", "message": {"content": "complete"}}],
+            "usage": {"prompt_tokens": 12, "completion_tokens": 8, "cost": 0.005},
+        },
+    ]
+
+    with patch.object(model, "_request", side_effect=responses):
+        model.complete_text(instructions="review", text="B12")
+
+    return spans.get_finished_spans()
+
+
+def test_fallback_recovery_emits_separate_span_for_each_attempt(spans):
+    finished = _fallback_recovery_trace(spans)
+
+    assert len(finished) == 2
+
+
+def test_fallback_recovery_preserves_primary_billed_cost(spans):
+    primary, _fallback = _fallback_recovery_trace(spans)
+
+    assert primary.attributes["llm.cost.total"] == 0.02
+
+
+def test_fallback_recovery_preserves_primary_error_status(spans):
+    primary, _fallback = _fallback_recovery_trace(spans)
+
+    assert primary.status.status_code == StatusCode.ERROR
+
+
+def test_fallback_recovery_records_fallback_model_and_cost_separately(spans):
+    _primary, fallback = _fallback_recovery_trace(spans)
+
+    assert (
+        fallback.attributes["llm.model_name"],
+        fallback.attributes["llm.cost.total"],
+    ) == ("google/gemini-4-neon", 0.005)
 
 
 def test_trace_configuration_uses_selected_project_and_endpoint(monkeypatch):

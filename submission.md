@@ -1,5 +1,7 @@
 # Multi-Agent Underwriting Pipeline
 
+**Repository:** [https://github.com/devangb3/Underwriting-Agent](https://github.com/devangb3/Underwriting-Agent)
+
 This project is a four-agent pipeline that reviews restaurant applications for commercial fire insurance. Instead of asking one model to make the entire decision in a single step, it divides the work into four focused stages: capturing what the applicant reports, checking those claims against official records, scoring the fire risk, and writing a final recommendation to approve, deny, or refer the case to a human underwriter.
 
 
@@ -486,9 +488,9 @@ The screenshot above shows a completed end-to-end B12 review returning an approv
 
 ### GitHub Actions CI
 
-GitHub Actions CI run #37 passed on `main` at commit `50a8ce7` after PR #8 merged. The `checks` job finished in 12 seconds and passed every step: locked dependency sync (`uv sync --locked`), Ruff formatting and linting, static type checking (`ty`), and the full `pytest` suite. [GitHub Actions checks](https://github.com/devangb3/Underwriting-Agent/actions/runs/47412004583/job/145317702039)
+GitHub Actions CI run #48 passed on `feat/agent-improvements` at commit `047ad91` (`feat: enhance retry mechanism with exponential backoff and introduce evidence gateway for improved error handling`) in [devangb3/Underwriting-Agent](https://github.com/devangb3/Underwriting-Agent). The `checks` job finished in 11 seconds and passed every step: locked dependency sync (`uv sync --locked`), Ruff formatting and linting, static type checking (`ty`), and the full `pytest` suite (371 tests).
 
-![Passing steps in the checks job for GitHub Actions run #37.](misc/screenshots/08-github-actions-ci.png)
+![Passing steps in the checks job for GitHub Actions run #48.](misc/screenshots/ci-latest.png)
 
 ## 9. What we added beyond the assignment
 
