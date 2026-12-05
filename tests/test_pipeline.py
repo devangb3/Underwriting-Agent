@@ -408,3 +408,36 @@ def test_batch_cli_with_missing_file_processes_next_file(tmp_path, monkeypatch, 
     _, rows = _batch_cli_with_missing_file(tmp_path, monkeypatch, capsys)
 
     assert rows[1]["failed_stage"] == "intake"
+
+
+def test_pipeline_on_model_error_escalates_at_intake():
+    from src.models.language_model import ModelError
+
+    intake, downstream = Mock(), Mock()
+    intake.complete.side_effect = ModelError("custom provider failed")
+    models = ReviewModels(intake, downstream, downstream, downstream, downstream)
+
+    review = run_review("Application", CUTOFF, models)
+
+    assert review.failed_stage == "intake"
+
+
+def test_pipeline_on_evidence_error_escalates_at_enrichment():
+    from src.models.evidence_gateway import EvidenceError
+
+    class _UnavailableGateway:
+        def tools(self) -> list[dict[str, object]]:
+            raise EvidenceError("evidence offline")
+
+        def call(self, tool: str, arguments: dict[str, object]) -> dict[str, object]:
+            raise AssertionError("call must not run")
+
+    unused = Mock()
+    models = ReviewModels(unused, unused, unused, unused, unused)
+    application = Application(
+        "Maple Diner", property_details={PropertyField.PREMISES: "D17"}
+    )
+
+    review = run_review(application, CUTOFF, models, evidence=_UnavailableGateway())
+
+    assert review.failed_stage == "enrichment"

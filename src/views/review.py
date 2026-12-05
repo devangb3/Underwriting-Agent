@@ -12,8 +12,8 @@ from src.agents.recommendation.policy import (
 )
 from src.agents.risk_scoring.rubric import DEFAULT_RUBRIC, RubricError, get_rubric
 from src.controllers.pipeline import run_review
+from src.models.language_model import ModelError
 from src.observability import configure_tracing
-from src.providers.openrouter import OpenRouterError
 from src.providers.review_models import review_models
 from src.views.cli_limits import LIMITS, parse_with_limits
 
@@ -31,7 +31,7 @@ def main() -> None:
             rubric = get_rubric(args.rubric)
             policy = load_policy(args.policy)
             models = review_models()
-        except (RubricError, PolicyError, OpenRouterError) as error:
+        except (RubricError, PolicyError, ModelError) as error:
             parser.exit(2, f"{error}\n")
         configure_tracing()
         failed = False

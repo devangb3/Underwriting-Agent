@@ -6,9 +6,10 @@ from datetime import date
 from src.agents.enrichment.research import research
 from src.agents.enrichment.sources import ResearchError
 from src.models.domain import Application, PropertyField
+from src.models.evidence_gateway import EvidenceError
+from src.models.language_model import ModelError
 from src.observability import configure_tracing
-from src.providers.evidence_mcp import EvidenceClientError
-from src.providers.openrouter import OpenRouter, OpenRouterError
+from src.providers.openrouter import OpenRouter
 from src.views.cli_limits import parse_with_limits
 
 
@@ -31,7 +32,7 @@ def main() -> None:
         )
         try:
             report = research(application, args.as_of, OpenRouter.from_env())
-        except (EvidenceClientError, ResearchError, OpenRouterError) as error:
+        except (EvidenceError, ResearchError, ModelError) as error:
             parser.exit(1, f"Enrichment failed: {error}\n")
         print(report.model_dump_json(indent=2))
 

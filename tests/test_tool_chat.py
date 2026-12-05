@@ -1,6 +1,7 @@
 import json
 from io import BytesIO
 from unittest.mock import Mock
+from urllib.request import Request
 
 import pytest
 
@@ -16,7 +17,8 @@ def _transport(finish: str, message: dict[str, object]) -> Mock:
         "choices": [{"finish_reason": finish, "message": message}],
         "usage": {"prompt_tokens": 7, "completion_tokens": 4},
     }
-    return Mock(return_value=BytesIO(json.dumps(body).encode()))
+    payload = json.dumps(body).encode()
+    return Mock(side_effect=lambda *_args, **_kwargs: BytesIO(payload))
 
 
 def test_native_tool_response_preserves_call_and_reasoning_details(
@@ -57,3 +59,29 @@ def test_truncated_tool_call_is_rejected(monkeypatch: pytest.MonkeyPatch) -> Non
 
     with pytest.raises(OpenRouterError, match="incomplete tool-calling"):
         OpenRouter("test").tool_turn([], [], {})
+
+
+def test_tool_turn_forwards_custom_schema_name(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    captured: list[dict[str, object]] = []
+
+    def fake_urlopen(request: Request, timeout: int = 30) -> BytesIO:
+        if isinstance(request.data, bytes):
+            captured.append(json.loads(request.data.decode("utf-8")))
+        return _transport("stop", {"role": "assistant", "content": "{}"})()
+
+    monkeypatch.setattr("src.providers.openrouter.urlopen", fake_urlopen)
+
+    OpenRouter("test").tool_turn(
+        [], [], {"type": "object"}, schema_name="risk_findings"
+    )
+
+    assert captured[0]["response_format"] == {
+        "type": "json_schema",
+        "json_schema": {
+            "name": "risk_findings",
+            "strict": True,
+            "schema": {"type": "object"},
+        },
+    }

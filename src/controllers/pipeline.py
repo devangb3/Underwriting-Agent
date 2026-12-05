@@ -15,10 +15,10 @@ from src.agents.risk_scoring.agent import ScoringError, score_risk
 from src.agents.risk_scoring.records import Case, RecordError
 from src.agents.risk_scoring.rubric import DEFAULT_RUBRIC, Rubric
 from src.models.domain import Application
+from src.models.evidence_gateway import EvidenceError, EvidenceGateway
+from src.models.language_model import ModelError
 from src.models.review import Review, ReviewModels, Stage
 from src.observability import record_value, tracer
-from src.providers.evidence_mcp import EvidenceClientError
-from src.providers.openrouter import OpenRouterError
 
 
 def run_review(
@@ -29,6 +29,7 @@ def run_review(
     repair_status: str | None = None,
     rubric: Rubric = DEFAULT_RUBRIC,
     policy: Policy | None = None,
+    evidence: EvidenceGateway | None = None,
 ) -> Review:
     case_id = str(uuid4())
     site = None
@@ -46,7 +47,11 @@ def run_review(
                 application = submission
             stage = "enrichment"
             report = research(
-                application, cutoff, models.enrichment, repair_status=repair_status
+                application,
+                cutoff,
+                models.enrichment,
+                repair_status=repair_status,
+                evidence=evidence,
             )
             site = report.premises_id
             stage = "risk_scoring"
@@ -69,11 +74,11 @@ def run_review(
         except (
             IntakeError,
             ResearchError,
-            EvidenceClientError,
+            EvidenceError,
             ValidationError,
             RecordError,
             ScoringError,
-            OpenRouterError,
+            ModelError,
             TimeoutError,
         ) as error:
             review = Review(

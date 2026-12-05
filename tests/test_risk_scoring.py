@@ -61,7 +61,11 @@ class _ToolModel:
         self.requests: list[list[Message]] = []
 
     def tool_turn(
-        self, messages: list[Message], tools: list[Message], final_schema: Message
+        self,
+        messages: list[Message],
+        tools: list[Message],
+        final_schema: Message,
+        schema_name: str = "risk_findings",
     ) -> ToolTurn:
         self.requests.append(deepcopy(messages))
         return self._respond(messages)

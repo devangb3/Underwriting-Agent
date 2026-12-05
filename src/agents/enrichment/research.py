@@ -10,10 +10,11 @@ from src.agents.enrichment.investigation import Investigation
 from src.agents.enrichment.models import Report, Summary
 from src.agents.enrichment.sources import ResearchError
 from src.models.domain import Application
+from src.models.evidence_gateway import EvidenceGateway, ToolArgumentError
+from src.models.language_model import ModelError
 from src.models.tool_chat import Message, ToolModel, ToolTurn
 from src.observability import observed, record_value, tool_span
-from src.providers.evidence_mcp import ToolArgumentError, evidence_client
-from src.providers.openrouter import OpenRouterError
+from src.providers.evidence_mcp import evidence_client
 from src.retry import with_retries
 
 PROMPT = Path(__file__).parent / "prompts" / "research.txt"
@@ -25,8 +26,10 @@ def _turn(
     tools: list[Message],
 ) -> ToolTurn:
     return with_retries(
-        lambda: model.tool_turn(messages, tools, Summary.model_json_schema()),
-        (OpenRouterError, TimeoutError),
+        lambda: model.tool_turn(
+            messages, tools, Summary.model_json_schema(), "research_findings"
+        ),
+        (ModelError, TimeoutError),
     )
 
 
@@ -74,6 +77,7 @@ def research(
     model: ToolModel,
     *,
     repair_status: str | None = None,
+    evidence: EvidenceGateway | None = None,
 ) -> Report:
     request = {
         "application": asdict(application),
@@ -84,6 +88,12 @@ def research(
         {"role": "system", "content": PROMPT.read_text()},
         {"role": "user", "content": json.dumps(request, default=str)},
     ]
+    if evidence is not None:
+        return _investigate(
+            Investigation(application, cutoff, evidence),
+            model,
+            messages,
+        )
     with evidence_client() as client:
         return _investigate(
             Investigation(application, cutoff, client),

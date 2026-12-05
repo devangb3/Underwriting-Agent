@@ -11,15 +11,15 @@ from src.agents.enrichment.sources import (
     validate_evidence,
 )
 from src.models.domain import Application
+from src.models.evidence_gateway import EvidenceGateway, ToolArgumentError
 from src.models.tool_chat import ToolCall
-from src.providers.evidence_mcp import EvidenceClient, ToolArgumentError
 
 
 @dataclass
 class Investigation:
     application: Application
     cutoff: date
-    client: EvidenceClient
+    client: EvidenceGateway
     site: Premises | None = None
     evidence: list[Evidence] = field(default_factory=list)
     missing: set[str] = field(default_factory=set)

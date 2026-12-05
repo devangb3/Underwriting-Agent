@@ -4,10 +4,9 @@ from datetime import date
 from src.agents.intake.errors import IntakeError
 from src.agents.intake.prompts import load_prompt
 from src.models.domain import Application
-from src.models.language_model import Completion, StructuredModel
+from src.models.language_model import Completion, ModelError, StructuredModel
 from src.models.schemas import ApplicationClaims, load_llm_json
 from src.observability import observed
-from src.providers.openrouter import OpenRouterError
 from src.retry import with_retries
 
 INTAKE_INSTRUCTIONS = load_prompt("application_system.txt")
@@ -41,7 +40,7 @@ def extract_application(
             )
             raise
 
-    return with_retries(extract, (OpenRouterError, TimeoutError, IntakeError))
+    return with_retries(extract, (ModelError, TimeoutError, IntakeError))
 
 
 def application_from_reply(content: str) -> Application:

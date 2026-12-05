@@ -7,10 +7,16 @@ import pytest
 import uvicorn
 
 from mock_apis.server import create_server
+from src import config
 from src.providers.evidence_mcp import (
     EvidenceClient,
     evidence_client,
 )
+
+
+@pytest.fixture(autouse=True)
+def _disable_retry_backoff(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(config, "RETRY_BACKOFF_SECONDS", 0.0)
 
 
 @pytest.fixture(scope="module")

@@ -1,36 +1,49 @@
 import json
 import os
 from base64 import b64encode
+from collections.abc import Callable
 from http.client import HTTPException
 from typing import Self
 from urllib.error import HTTPError
 from urllib.request import Request, urlopen
 
-from src.models.language_model import Completion, ModelDocument
+from opentelemetry import trace
+
+from src.models.language_model import Completion, ModelDocument, ModelError
 from src.models.schemas import JsonObject, LlmResponse, openrouter_json_schema
 from src.models.tool_chat import Message, ToolTurn
 from src.observability import model_span, record_model_response
 
 CHAT_COMPLETIONS_URL = "https://openrouter.ai/api/v1/chat/completions"
 DEFAULT_MODEL = "openai/gpt-6.1-terra"
+FALLBACK_MODEL = "google/gemini-4-neon"
 REQUEST_TIMEOUT = 30
 
 
-class OpenRouterError(RuntimeError):
+class OpenRouterError(ModelError):
     """OpenRouter configuration, request, or response failure."""
 
 
 class OpenRouter:
-    def __init__(self, api_key: str, model: str = DEFAULT_MODEL) -> None:
+    def __init__(
+        self,
+        api_key: str,
+        model: str = DEFAULT_MODEL,
+        fallback_model: str = FALLBACK_MODEL,
+    ) -> None:
         self._api_key = api_key.strip()
         if not self._api_key:
             raise OpenRouterError("Set OPENROUTER_API_KEY to use OpenRouter.")
         self._model = model.strip() or DEFAULT_MODEL
+        fallback = fallback_model.strip() or FALLBACK_MODEL
+        self._fallback_model = fallback if fallback != self._model else None
 
     @classmethod
     def from_env(cls) -> Self:
         return cls(
-            os.getenv("OPENROUTER_API_KEY", ""), os.getenv("OPENROUTER_MODEL", "")
+            os.getenv("OPENROUTER_API_KEY", ""),
+            os.getenv("OPENROUTER_MODEL", ""),
+            os.getenv("OPENROUTER_FALLBACK_MODEL", FALLBACK_MODEL),
         )
 
     def complete(
@@ -97,18 +110,22 @@ class OpenRouter:
             "messages": messages,
             "provider": {"require_parameters": True, "ignore": ["azure"]},
         }
+        if self._fallback_model is not None:
+            payload["models"] = [self._model, self._fallback_model]
         if schema is not None:
             payload["response_format"] = {
                 "type": "json_schema",
                 "json_schema": {"name": schema_name, "strict": True, "schema": schema},
             }
         with model_span(self._model, messages) as span:
-            body = self._request(payload)
-            record_model_response(span, body)
-            return _parse_completion(body)
+            return self._call_with_fallback(payload, _parse_completion, span)
 
     def tool_turn(
-        self, messages: list[Message], tools: list[Message], final_schema: Message
+        self,
+        messages: list[Message],
+        tools: list[Message],
+        final_schema: Message,
+        schema_name: str = "research_findings",
     ) -> ToolTurn:
         payload: Message = {
             "model": self._model,
@@ -120,16 +137,42 @@ class OpenRouter:
             "response_format": {
                 "type": "json_schema",
                 "json_schema": {
-                    "name": "research_findings",
+                    "name": schema_name,
                     "strict": True,
                     "schema": final_schema,
                 },
             },
         }
+        if self._fallback_model is not None:
+            payload["models"] = [self._model, self._fallback_model]
         with model_span(self._model, messages) as span:
+            return self._call_with_fallback(payload, _parse_turn, span)
+
+    def _call_with_fallback[T](
+        self,
+        payload: dict[str, object],
+        parse: Callable[[object], T],
+        span: trace.Span,
+    ) -> T:
+        responded_model: str | None = None
+        try:
             body = self._request(payload)
+            if isinstance(body, dict):
+                model = body.get("model")
+                if isinstance(model, str):
+                    responded_model = model
             record_model_response(span, body)
-            return _parse_turn(body)
+            return parse(body)
+        except OpenRouterError:
+            if self._fallback_model is None or responded_model == self._fallback_model:
+                raise
+            fallback_payload = {
+                key: value for key, value in payload.items() if key != "models"
+            }
+            fallback_payload["model"] = self._fallback_model
+            body = self._request(fallback_payload)
+            record_model_response(span, body)
+            return parse(body)
 
     def _request(self, payload: dict[str, object]) -> object:
         request = Request(

@@ -238,6 +238,7 @@ class Review(BaseModel):
     as_of: date
     premises_id: str | None = None
     assessment: Assessment | None = None
+    policy: str | None = None
     memo: str | None = None
     escalation: str | None = None
     failed_stage: Stage | None = None
@@ -297,7 +298,7 @@ Inside the OpenRouter provider (`src/providers/openrouter.py`), token usage and 
 
 ## 5. Completed traces for three mock applications
 
-Three insurance applications below were run through the full four-stage CLI pipeline using the same evidence cutoff date (**November 11, 2026**) and exported from Phoenix. Each trace captures all four agent spans along with every nested model call, tool call, duration, token count, and cost. Also added a fourth run to show an insurance denia;.
+Three insurance applications below were run through the full four-stage CLI pipeline using the same evidence cutoff date (**November 11, 2026**) and exported from Phoenix. Each trace captures all four agent spans along with every nested model call, tool call, duration, token count, and cost. Also added a fourth run to show an insurance denial.
 
 ### B12 · Juniper Oven Bakery — **APPROVE**
 
@@ -343,7 +344,7 @@ Recommendation    7.99 s   2   6,091     912  $0.02267450
 - **Intake:** Extracted the applicant's claims for premises `F24`, including the reported `F2` interlock failure (no repair date stated).
 - **Enrichment:** Gathered records `FI1`, `FI0`, `FW2`, `FD2`, `FO2`, `FR8`, `FT9`, `FS1`, `FL1`, and `FA1`, uncovering that official order `F-318` remained open (`FO2`, `FR8`).
 - **Risk scoring:** Scored the validated evidence packet under the R1 rubric, producing a score range of `[4, 14]`.
-- **Recommendation:** Issued **REFER** to a human underwriter under policys `identity_or_order` rule. Because official order `F-318` was still open, policy's first-priority referral rule took precedence over the active-failure denial rule.
+- **Recommendation:** Issued **REFER** to a human underwriter under policy P1's `identity_or_order` rule. Because official order `F-318` was still open, policy's first-priority referral rule took precedence over the active-failure denial rule.
 
 ```text
 Stage            Elapsed   LLM  Prompt   Output   USD
@@ -401,8 +402,16 @@ D17     31,518    3,438  $0.06020140    55.40 s
 
 Across the three November 11 applications, total model spend was **$0.17040**, averaging **$0.05680** (about 5.7 cents) and **52.48 seconds** per case.
 
-- **Real-time review:** Well suited for an interactive underwriting session. Completing a full evidence-backed review in roughly 39–64 seconds (averaging 52.48 seconds) lets an underwriter submit an application and get a structured decision memo in about a minute.
-- **Overnight batch:** Highly practical and inexpensive for overnight processing. Even running strictly sequentially at the observed average, 100 similar applications would take about **87 minutes** and cost roughly **$5.68** in model calls—fitting comfortably inside an eight-hour overnight window. (This estimate extrapolates from three test cases and covers model API charges)
+Tracing also pinpoints the primary bottlenecks across the three cases:
+
+- **Latency bottleneck — Enrichment (~43% of total time):** Enrichment took 19.89–27.21 s per case (68.15 s of 157.45 s total) because it runs 6–7 sequential model and MCP tool turns. Parallelizing independent lookups or caching premises records would yield the largest speed gain.
+- **Cost bottleneck — Recommendation (~61% of total spend):** Recommendation accounted for $0.10406 of $0.17040 total because the evaluator–optimizer loop sends the full evidence packet across 2–4 model calls. Encoding policy P1's rule precedence in Python would cut per-case spend by more than half.
+
+**Real-time vs. batch suitability:**
+
+- **Customer-facing real-time:** **Not acceptable** as a blocking synchronous flow. Waiting 39–64 seconds (52.48 s average) exceeds acceptable latency for a live applicant-facing request; supporting real-time applicants would require accepting the application onto a queue (returning a case ID immediately) or streaming stage progress asynchronously.
+- **Underwriter-facing interactive review:** Acceptable for an internal underwriting workbench where an underwriter submits a file and waits roughly one minute for a complete, citation-backed decision memo.
+- **Overnight batch:** **Well suited** and inexpensive. Even running strictly sequentially at the observed average, 100 similar applications would take about **87 minutes** and cost roughly **$5.68** in model calls (or ~$56.80 per 1,000 cases)—fitting comfortably inside an eight-hour overnight window, with straightforward headroom to parallelize across independent cases. (This estimate extrapolates from three test cases and covers model API charges.)
 
 ## 7. Simulated failure, retry, and escalation
 
@@ -433,20 +442,31 @@ def test_pipeline_retries_intake_timeout_then_stops():
     ) == (2, "intake", "provider unavailable", None, [])
 ```
 
-In `src/agents/intake/agent.py`, the first `OpenRouterError` or `TimeoutError` triggers a single retry. If the second attempt also fails, the exception propagates to the pipeline controller (shown in Section 3), which catches it and records the failed stage and reason for human review.
+In `src/retry.py`, transient provider errors (`ModelError`, `TimeoutError`) are retried up to `config.MAX_RETRIES` times with exponential backoff (`RETRY_BACKOFF_SECONDS * 2**attempt`) before letting the failure propagate. Intake wraps its extraction call with `with_retries(extract, (ModelError, TimeoutError, IntakeError))`, and if all attempts fail, the exception propagates to the pipeline controller (shown in Section 3), which catches it and records the failed stage and escalation reason for human review.
+
+`src/retry.py`
 
 ```python
-    for attempt in range(2):
+def backoff_delay(attempt: int, base: float | None = None) -> float:
+    initial = config.RETRY_BACKOFF_SECONDS if base is None else base
+    if initial <= 0:
+        return 0.0
+    return initial * (2**attempt)
+
+
+def with_retries[T](
+    call: Callable[[], T],
+    errors: tuple[type[Exception], ...],
+    *,
+    sleep: Callable[[float], None] = default_sleep,
+    backoff: float | None = None,
+) -> T:
+    for attempt in range(config.MAX_RETRIES):
         try:
-            completion = model.complete(
-                instructions=INTAKE_INSTRUCTIONS,
-                text=request,
-                response_model=ApplicationClaims,
-            )
-        except (OpenRouterError, TimeoutError):
-            if attempt:
-                raise
-            continue
+            return call()
+        except errors:
+            wait_before_retry(attempt, sleep=sleep, backoff=backoff)
+    return call()
 ```
 
 To demonstrate this end-to-end, the B12 controller run below injected a timeout on every Intake call, printing each attempt followed by the escalated `Review` and confirmation that zero downstream calls occurred.
@@ -481,6 +501,9 @@ GitHub Actions CI run #37 passed on `main` at commit `50a8ce7` after PR #8 merge
 **Independent memo review and a fourth run.** A separate evaluator checks the draft against policy P1 and the evidence. A standalone test omits carrier record BL0 from a bakery approval and verifies that the revised memo includes it. We also ran Maple Diner at a November 4 cutoff with a witnessed failed retest (DI5). The original three runs produced one approval and two referrals. The additional run showed what evidence justified a denial while the appliances were still in use.
 
 **Repeatable runs and diagnostic detail.** Docker Compose starts the intake app and evidence service together. Saved case packets and standalone commands let us rerun one agent, while the batch command continues with the next application if a case fails. Configurable limits bound model turns, tool calls, retries, and review rounds. Nested Phoenix spans show which lookup or revision consumed time and tokens, including billed responses that failed validation.
+
+Each review also separates **short-term (working) memory** from **long-term persistence**: every agent creates a fresh per-request message list discarded at stage end (preventing **context bleed** across cases).
+
 
 ### What we would do differently without the assignment constraints
 

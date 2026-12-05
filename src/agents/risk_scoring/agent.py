@@ -12,9 +12,10 @@ from src.agents.risk_scoring.rubric import (
     Rubric,
     calculate,
 )
+from src.models.language_model import ModelError
 from src.models.tool_chat import Message, ToolModel
 from src.observability import observed, tool_span
-from src.providers.openrouter import OpenRouterError
+from src.retry import wait_before_retry
 
 PROMPT = Path(__file__).parent / "prompts" / "score.txt"
 TOOL: Message = {
@@ -50,11 +51,12 @@ def score_risk(
     for _ in range(config.MAX_SCORING_TURNS):
         try:
             message = model.tool_turn(
-                messages, [TOOL], Findings.model_json_schema()
+                messages, [TOOL], Findings.model_json_schema(), "risk_findings"
             ).message
-        except (OpenRouterError, TimeoutError) as error:
+        except (ModelError, TimeoutError) as error:
             if retries >= config.MAX_RETRIES:
                 raise ScoringError("Risk scoring unavailable after retry.") from error
+            wait_before_retry(retries)
             retries += 1
             continue
         messages.append(message.model_dump(exclude_unset=True))

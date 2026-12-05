@@ -12,15 +12,10 @@ from mcp.client.streamable_http import streamable_http_client
 from mcp.types import TextContent
 
 from src import config
+from src.models.evidence_gateway import EvidenceError, ToolArgumentError
 from src.retry import with_retries
 
-
-class EvidenceClientError(RuntimeError):
-    pass
-
-
-class ToolArgumentError(EvidenceClientError):
-    pass
+EvidenceClientError = EvidenceError
 
 
 @asynccontextmanager

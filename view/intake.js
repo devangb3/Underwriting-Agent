@@ -21,8 +21,8 @@ const acceptedExtensions = new Set(["pdf", "png", "jpg", "jpeg", "webp", "txt"])
 const stages = ["intake", "enrichment", "risk_scoring", "recommendation"];
 const stageLabels = {
   intake: "Intake",
-  enrichment: "Enrichment",
-  risk_scoring: "Risk Scoring",
+  enrichment: "Records check",
+  risk_scoring: "Risk score",
   recommendation: "Decision",
 };
 const defaultStageDescriptions = {
@@ -51,16 +51,16 @@ const propertyLabels = {
 
 const factorMeta = {
   cooking: {
-    label: "Cooking Exposure",
+    label: "Cooking exposure",
     categories: {
-      oven_reheat: "Oven / Reheat",
-      open_flame: "Open Flame",
-      frying_wok_solid_fuel: "Frying / Wok / Solid Fuel",
+      oven_reheat: "Oven or reheat",
+      open_flame: "Open flame",
+      frying_wok_solid_fuel: "Frying, wok, or solid fuel",
     },
     points: { oven_reheat: 0, open_flame: 2, frying_wok_solid_fuel: 4 },
   },
   suppression: {
-    label: "Suppression System",
+    label: "Suppression system",
     categories: {
       current: "Current",
       inapplicable: "Inapplicable",
@@ -69,20 +69,20 @@ const factorMeta = {
     points: { current: 0, inapplicable: 0, failed: 10 },
   },
   exhaust: {
-    label: "Exhaust & Hood",
+    label: "Hood and exhaust",
     categories: {
       current: "Current",
       inapplicable: "Inapplicable",
-      overdue_or_defective: "Overdue / Defective",
+      overdue_or_defective: "Overdue or defective",
     },
     points: { current: 0, inapplicable: 0, overdue_or_defective: 3 },
   },
   losses: {
-    label: "Loss History",
+    label: "Loss history",
     categories: {
-      zero: "Zero Losses",
-      one: "One Loss",
-      two_or_more: "Two or More Losses",
+      zero: "No losses",
+      one: "One loss",
+      two_or_more: "Two or more losses",
     },
     points: { zero: 0, one: 1, two_or_more: 3 },
   },
@@ -136,10 +136,8 @@ function formatBytes(bytes) {
   return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
 }
 
-function setStagePill(text, tone = "") {
-  const pill = find("stage-pill");
-  pill.textContent = text;
-  pill.className = tone ? `stage-pill ${tone}` : "stage-pill";
+function setStagePill(text) {
+  find("stage-pill").textContent = text;
 }
 
 function updateStepper(state) {
@@ -190,7 +188,7 @@ function syncPipelineIdleState() {
         intake: draft ? "Resolving details" : "Collecting claims",
       },
     });
-    setStagePill("Stage 1 · Intake");
+    setStagePill("Intake");
   }
 }
 
@@ -210,7 +208,7 @@ function applyReviewStepper(review) {
       }
     });
     updateStepper(state);
-    setStagePill(`Escalated · ${stageLabels[review.failed_stage]}`, "is-escalate");
+    setStagePill(`Escalated at ${stageLabels[review.failed_stage]}`);
     return;
   }
 
@@ -227,21 +225,15 @@ function applyReviewStepper(review) {
       recommendation: verdict.label,
     },
   });
-  const toneMap = {
-    approve: "is-done",
-    deny: "is-deny",
-    refer: "is-refer",
-    escalate: "is-escalate",
-  };
-  setStagePill(`Decision · ${verdict.label}`, toneMap[verdict.kind] ?? "");
+  setStagePill(`Decision: ${verdict.label}`);
 }
 
 function startReviewStageAnimation() {
   let activeIdx = 1;
   const labels = {
-    1: "Querying MCP evidence…",
-    2: "Scoring rubric R1…",
-    3: "Drafting & auditing memo…",
+    1: "Checking premises records…",
+    2: "Scoring against rubric R1…",
+    3: "Drafting and checking the memo…",
   };
   const renderStep = () => {
     const state = { intake: "complete", labels: { intake: "Draft complete" } };
@@ -258,7 +250,7 @@ function startReviewStageAnimation() {
       }
     }
     updateStepper(state);
-    setStagePill(`Stage ${activeIdx + 1} · ${stageLabels[stages[activeIdx]]}`);
+    setStagePill(labels[activeIdx]);
     find("decision-loading-subtitle").textContent = labels[activeIdx];
   };
   renderStep();
@@ -291,10 +283,10 @@ function refreshControls() {
   reviewDate.disabled = busy;
   reviewSpinner.hidden = !reviewing;
   reviewButtonLabel.textContent = reviewing
-    ? "Running pipeline…"
+    ? "Running review…"
     : lastReview
-      ? "Re-run underwriting review"
-      : "Run underwriting review";
+      ? "Run review again"
+      : "Run review";
   find("agent-dot").classList.toggle("is-busy", busy);
 }
 
@@ -341,32 +333,22 @@ function encodeFile(file) {
 function addTurn(author, text, filename) {
   const entry = document.createElement("article");
   entry.className = `turn ${author}`;
-  const avatar = document.createElement("div");
-  avatar.className = "avatar";
-  avatar.setAttribute("aria-hidden", "true");
-  avatar.textContent = author === "agent" ? "I" : "Y";
-
-  const bubble = document.createElement("div");
-  bubble.className = "message";
-  const meta = document.createElement("div");
-  meta.className = "message-meta";
-  const title = document.createElement("h3");
-  title.textContent = author === "agent" ? "Intake Agent" : "You";
-  meta.append(title);
-  bubble.append(meta);
+  const title = document.createElement("h2");
+  title.className = "turn-author";
+  title.textContent = author === "agent" ? "Intake agent" : "You";
+  entry.append(title);
 
   if (text) {
     const body = document.createElement("p");
     body.textContent = text;
-    bubble.append(body);
+    entry.append(body);
   }
   if (filename) {
     const note = document.createElement("span");
     note.className = "file-note";
-    note.textContent = `Attachment · ${filename}`;
-    bubble.append(note);
+    note.textContent = `Attached ${filename}`;
+    entry.append(note);
   }
-  entry.append(avatar, bubble);
   transcript.append(entry);
   transcript.scrollTop = transcript.scrollHeight;
 }
@@ -375,19 +357,11 @@ function showTypingIndicator() {
   removeTypingIndicator();
   const entry = document.createElement("article");
   entry.className = "turn agent";
-  const avatar = document.createElement("div");
-  avatar.className = "avatar";
-  avatar.setAttribute("aria-hidden", "true");
-  avatar.textContent = "I";
-
-  const bubble = document.createElement("div");
-  bubble.className = "message";
   const dots = document.createElement("div");
   dots.className = "typing-dots";
   dots.setAttribute("aria-label", "Intake agent is reading");
   dots.append(document.createElement("span"), document.createElement("span"), document.createElement("span"));
-  bubble.append(dots);
-  entry.append(avatar, bubble);
+  entry.append(dots);
   typingBubble = entry;
   transcript.append(entry);
   transcript.scrollTop = transcript.scrollHeight;
@@ -413,7 +387,7 @@ function showField(field, claim, complete) {
   const alternative = find(`${field}-conflict`);
   alternative.hidden = !claim?.alternative;
   alternative.textContent = claim?.alternative
-    ? `Needs confirmation · ${label(claim.alternative)}`
+    ? `Needs confirmation: ${label(claim.alternative)}`
     : "";
 }
 
@@ -446,7 +420,7 @@ function renderPropertyDetails(details, repair) {
       row.classList.add("is-conflict");
       const conflict = document.createElement("dd");
       conflict.className = "conflict";
-      conflict.textContent = `Needs confirmation · ${claim.alternative}`;
+      conflict.textContent = `Needs confirmation: ${claim.alternative}`;
       row.append(conflict);
     }
     rows.push(row);
@@ -482,6 +456,7 @@ function renderDraft() {
   find("progress-label").textContent = `${answered} of ${total} fields answered`;
   find("draft-progress").max = total;
   find("draft-progress").value = answered;
+  renderPunches(answered, total);
 
   const ready = Boolean(draft && !question);
   const badge = find("readiness-badge");
@@ -489,12 +464,25 @@ function renderDraft() {
   badge.classList.toggle("is-ready", ready || Boolean(lastReview));
 
   find("ledger-note").textContent = ready
-    ? "All intake questions resolved. Choose an as-of date and run the full underwriting pipeline."
-    : "Answer the intake questions to unlock underwriting review.";
+    ? "Intake is complete. Choose the date to check records against, then run the review."
+    : "Answer the intake questions to unlock the review.";
 
   download.hidden = !ready;
   find("review-controls").hidden = !ready;
   syncPipelineIdleState();
+}
+
+function renderPunches(answered, total) {
+  const punches = find("punches");
+  const previous = punches.querySelectorAll(".is-punched").length;
+  const slots = Array.from({ length: total }, (_, index) => {
+    const slot = document.createElement("span");
+    slot.className = "punch";
+    if (index < answered) slot.classList.add("is-punched");
+    if (index < previous) slot.style.animation = "none";
+    return slot;
+  });
+  punches.replaceChildren(...slots);
 }
 
 function noteDocument(filename) {
@@ -509,31 +497,31 @@ function parseVerdict(review) {
   if (review.failed_stage) {
     return {
       kind: "escalate",
-      label: "HUMAN REVIEW REQUIRED",
+      label: "Escalated",
       title: `Escalated at ${stageLabels[review.failed_stage] ?? review.failed_stage}`,
-      headline: review.escalation ?? "The pipeline escalated this case for manual underwriting review.",
+      headline: review.escalation ?? "This case needs an underwriter to review it by hand.",
     };
   }
   const memo = (review.memo ?? "").trim();
-  const firstLine = memo.split(/\r?\n/, 1)[0] ?? "";
+  const firstLine = (memo.split(/\r?\n/, 1)[0] ?? "").replace(/^[#\s]+/, "").replaceAll("**", "").trim();
   const match = firstLine.match(/^(APPROVE|DENY|REFER)\b[:\s—–-]*(.*)$/i);
   if (match) {
     const code = match[1].toUpperCase();
     const rest = match[2].trim();
     const map = {
-      APPROVE: { kind: "approve", label: "APPROVE", title: "Approved for Coverage" },
-      DENY: { kind: "deny", label: "DENY", title: "Application Denied" },
-      REFER: { kind: "refer", label: "REFER", title: "Referred to Underwriter" },
+      APPROVE: { kind: "approve", label: "Approve", title: "Recommended for coverage" },
+      DENY: { kind: "deny", label: "Decline", title: "Recommended to decline" },
+      REFER: { kind: "refer", label: "Refer", title: "Referred before a final decision" },
     };
     return {
       ...map[code],
-      headline: rest || firstLine,
+      headline: rest ? rest.charAt(0).toUpperCase() + rest.slice(1) : firstLine,
     };
   }
   return {
     kind: "refer",
-    label: "REVIEW COMPLETE",
-    title: "Underwriting Recommendation",
+    label: "Reviewed",
+    title: "Underwriting recommendation",
     headline: firstLine || "See the underwriting memo below.",
   };
 }
@@ -632,18 +620,21 @@ function renderAssessment(assessment) {
   const minTotal = totals.length ? Math.min(...totals) : 0;
   const maxTotal = totals.length ? Math.max(...totals) : 0;
   find("score-value").textContent =
-    minTotal === maxTotal ? `${minTotal} pts` : `${minTotal}–${maxTotal} pts`;
+    minTotal === maxTotal ? `${minTotal} points` : `${minTotal}–${maxTotal} points`;
+  const meter = find("score-meter");
+  meter.style.setProperty("--min", String(Math.min(minTotal, 20)));
+  meter.style.setProperty("--max", String(Math.min(maxTotal, 20)));
 
   const capEl = find("score-cap");
   capEl.classList.remove("within-cap", "above-cap");
   if (maxTotal <= 6) {
-    capEl.textContent = "Within policy cap (≤ 6 pts)";
+    capEl.textContent = "Within the policy cap of 6";
     capEl.classList.add("within-cap");
   } else if (minTotal > 6) {
-    capEl.textContent = "Exceeds policy cap (≤ 6 pts)";
+    capEl.textContent = "Over the policy cap of 6";
     capEl.classList.add("above-cap");
   } else {
-    capEl.textContent = "Spans policy cap (≤ 6 pts)";
+    capEl.textContent = "Could fall either side of the cap of 6";
   }
 
   const scenarios = assessment.findings?.scenarios ?? [];
@@ -704,7 +695,7 @@ function renderAssessment(assessment) {
       evRow.className = "evidence-list";
       const evLabel = document.createElement("span");
       evLabel.className = "evidence-label";
-      evLabel.textContent = "Evidence";
+      evLabel.textContent = "Evidence:";
       evRow.append(evLabel);
       for (const id of finding.evidence_ids) {
         const tag = document.createElement("span");
@@ -739,12 +730,12 @@ function renderAssessment(assessment) {
       const row = document.createElement("div");
       row.className = "scenario-row";
       const desc = document.createElement("span");
-      desc.textContent =
-        `#${index + 1}: ` +
-        `${factorMeta.cooking.categories[scenario.cooking] ?? scenario.cooking} · ` +
-        `Suppression ${factorMeta.suppression.categories[scenario.suppression] ?? scenario.suppression} · ` +
-        `Exhaust ${factorMeta.exhaust.categories[scenario.exhaust] ?? scenario.exhaust} · ` +
-        `${factorMeta.losses.categories[scenario.losses] ?? scenario.losses}`;
+      desc.textContent = [
+        factorMeta.cooking.categories[scenario.cooking] ?? scenario.cooking,
+        `suppression ${(factorMeta.suppression.categories[scenario.suppression] ?? scenario.suppression).toLowerCase()}`,
+        `exhaust ${(factorMeta.exhaust.categories[scenario.exhaust] ?? scenario.exhaust).toLowerCase()}`,
+        (factorMeta.losses.categories[scenario.losses] ?? scenario.losses).toLowerCase(),
+      ].join(", ");
       const score = document.createElement("strong");
       score.textContent = `${total} pts`;
       row.append(desc, score);
@@ -789,8 +780,8 @@ function renderReview(review) {
   if (review.failed_stage || review.escalation) {
     escalationBanner.hidden = false;
     find("escalation-title").textContent = review.failed_stage
-      ? `Human review required at ${stageLabels[review.failed_stage] ?? review.failed_stage}`
-      : "Human review required";
+      ? `Stopped at ${stageLabels[review.failed_stage] ?? review.failed_stage}, needs an underwriter`
+      : "Needs an underwriter";
     find("escalation-body").textContent = review.escalation ?? "";
   } else {
     escalationBanner.hidden = true;
@@ -842,7 +833,7 @@ form.addEventListener("submit", async (event) => {
       addTurn(
         "agent",
         result.question?.text ??
-          "Your application draft is complete. Review the details on the right, pick an as-of date, and run the underwriting review."
+          "That covers everything. Check the draft on the right, choose a records date, and run the review."
       );
       if (file) noteDocument(file.name);
       renderDraft();
@@ -907,7 +898,7 @@ reset.addEventListener("click", () => {
   find("sources").hidden = true;
   message.value = "";
   message.placeholder =
-    "Describe the premises, cooking equipment, fire controls, inspections, and loss history…";
+    "Premises, cooking equipment, fire controls, inspections, loss history…";
   showStatus("error");
   displayFile(null);
   renderDraft();

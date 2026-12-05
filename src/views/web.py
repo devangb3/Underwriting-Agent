@@ -11,8 +11,9 @@ from typing import cast
 from src.agents.intake.errors import IntakeError, OutsideIntakeScope
 from src.agents.intake.interview import advance_intake
 from src.controllers.pipeline import run_review
+from src.models.language_model import ModelError
 from src.observability import configure_tracing
-from src.providers.openrouter import OpenRouter, OpenRouterError
+from src.providers.openrouter import OpenRouter
 from src.providers.review_models import review_models
 from src.views.cli_limits import LIMITS, parse_with_limits
 from src.views.intake_request import MAX_REQUEST_BYTES, parse_request, parse_review
@@ -95,7 +96,7 @@ class IntakeHandler(BaseHTTPRequestHandler):
         except OutsideIntakeScope as error:
             self._json(HTTPStatus.OK, {"scope_notice": str(error)})
             return
-        except OpenRouterError as error:
+        except ModelError as error:
             self._json(HTTPStatus.BAD_GATEWAY, {"error": str(error)})
             return
         except IntakeError:
@@ -122,7 +123,7 @@ class IntakeHandler(BaseHTTPRequestHandler):
             return
         try:
             models = review_models()
-        except OpenRouterError as error:
+        except ModelError as error:
             self._json(HTTPStatus.BAD_GATEWAY, {"error": str(error)})
             return
         review = run_review(application, cutoff, models, repair_status=repair_status)

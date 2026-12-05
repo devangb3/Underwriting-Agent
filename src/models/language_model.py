@@ -4,6 +4,10 @@ from typing import Protocol
 from src.models.schemas import JsonObject, LlmResponse
 
 
+class ModelError(RuntimeError):
+    """Language model provider configuration, request, or response failure."""
+
+
 @dataclass(frozen=True)
 class Completion:
     content: str

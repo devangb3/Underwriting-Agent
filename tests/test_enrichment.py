@@ -42,7 +42,11 @@ class FixtureModel:
     """A model that follows the diner's job-card reference and stops on its own."""
 
     def tool_turn(
-        self, messages: list[Message], tools: list[Message], final_schema: Message
+        self,
+        messages: list[Message],
+        tools: list[Message],
+        final_schema: Message,
+        schema_name: str = "research_findings",
     ) -> ToolTurn:
         outputs = {
             m["tool_call_id"]: json.loads(str(m["content"]))
@@ -106,17 +110,10 @@ def test_model_follows_a_returned_reference(day: date, expected: list[str]) -> N
 
 
 @pytest.mark.integration
-def test_only_model_requested_tools_execute(
-    services: EvidenceClient, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    from contextlib import nullcontext
-
+def test_only_model_requested_tools_execute(services: EvidenceClient) -> None:
     client = Mock(wraps=services)
-    monkeypatch.setattr(
-        "src.agents.enrichment.research.evidence_client", lambda: nullcontext(client)
-    )
 
-    research(DINER, EARLY, FixtureModel())
+    research(DINER, EARLY, FixtureModel(), evidence=client)
 
     assert [c.args[0] for c in client.call.call_args_list] == [
         "list_premises",
@@ -529,3 +526,125 @@ def test_persistent_research_timeout_is_retried_once():
         research(DINER, EARLY, model)
 
     assert model.tool_turn.call_count == 2
+
+
+class _FakeEvidenceGateway:
+    def __init__(self, responses: dict[str, dict[str, object]]) -> None:
+        self._responses = responses
+
+    def tools(self) -> list[dict[str, object]]:
+        return [{"type": "function", "function": {"name": "list_premises"}}]
+
+    def call(self, tool: str, arguments: dict[str, object]) -> dict[str, object]:
+        return self._responses[tool]
+
+
+class _FailingEvidenceGateway:
+    def tools(self) -> list[dict[str, object]]:
+        from src.models.evidence_gateway import EvidenceError
+
+        raise EvidenceError("evidence backend offline")
+
+    def call(self, tool: str, arguments: dict[str, object]) -> dict[str, object]:
+        raise AssertionError("call must not run when tools() fails")
+
+
+class _ScriptedToolModel:
+    def __init__(self, responses: list[ToolTurn | Exception]) -> None:
+        self._responses = iter(responses)
+
+    def tool_turn(
+        self,
+        messages: list[Message],
+        tools: list[Message],
+        final_schema: Message,
+        schema_name: str = "research_findings",
+    ) -> ToolTurn:
+        item = next(self._responses)
+        if isinstance(item, Exception):
+            raise item
+        return item
+
+
+def _fake_gateway_responses() -> dict[str, dict[str, object]]:
+    return {
+        "list_premises": {
+            "records": [
+                {
+                    "id": "D17",
+                    "restaurant": "Maple Diner",
+                    "address": "17 Maple St",
+                    "insured_id": "INS-17",
+                }
+            ]
+        },
+        "inspections": {
+            "fixture_version": "2",
+            "premises_id": "D17",
+            "as_of": EARLY.isoformat(),
+            "provider": "inspections",
+            "records": [
+                {
+                    "id": "I41",
+                    "title": "Hood inspection",
+                    "available_at": EARLY.isoformat(),
+                    "performed_at": EARLY.isoformat(),
+                    "system_id": "SYS-1",
+                    "references": [],
+                }
+            ],
+        },
+    }
+
+
+def _fake_research_turns() -> list[ToolTurn | Exception]:
+    return [
+        _research_turn(_tool_call("c1", "list_premises")),
+        _research_turn(
+            _tool_call(
+                "c2",
+                "inspections",
+                premises_id="D17",
+                as_of=EARLY.isoformat(),
+                document_ids=["I41"],
+            )
+        ),
+        _research_turn(
+            content=json.dumps(
+                {
+                    "findings": "Reviewed inspection I41.",
+                    "evidence_ids": ["I41"],
+                    "open_questions": ["Service and loss records not checked."],
+                }
+            )
+        ),
+    ]
+
+
+def test_research_with_injected_gateway_returns_validated_report() -> None:
+    gateway = _FakeEvidenceGateway(_fake_gateway_responses())
+    model = _ScriptedToolModel(_fake_research_turns())
+
+    report = research(DINER, EARLY, model, evidence=gateway)
+
+    assert report.summary.evidence_ids == ["I41"]
+
+
+def test_research_with_gateway_error_raises_evidence_error() -> None:
+    from src.models.evidence_gateway import EvidenceError
+
+    model = _ScriptedToolModel([])
+
+    with pytest.raises(EvidenceError, match="evidence backend offline"):
+        research(DINER, EARLY, model, evidence=_FailingEvidenceGateway())
+
+
+def test_research_retries_provider_agnostic_model_error_and_recovers() -> None:
+    from src.models.language_model import ModelError
+
+    gateway = _FakeEvidenceGateway(_fake_gateway_responses())
+    model = _ScriptedToolModel([ModelError("transient"), *_fake_research_turns()])
+
+    report = research(DINER, EARLY, model, evidence=gateway)
+
+    assert report.premises_id == "D17"

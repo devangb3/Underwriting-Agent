@@ -12,9 +12,9 @@ from src.agents.recommendation.policy import (
 )
 from src.agents.risk_scoring.records import Case, RecordError, RecordStore
 from src.agents.risk_scoring.rubric import Assessment
-from src.models.language_model import TextModel
+from src.models.language_model import ModelError, TextModel
 from src.observability import observed, record_value, tracer
-from src.providers.openrouter import OpenRouterError
+from src.retry import wait_before_retry
 
 PROMPTS = Path(__file__).parent / "prompts"
 
@@ -71,7 +71,7 @@ def recommendation_agent(
         case.premises_id, case.as_of.isoformat(), policy=active_policy.version
     )
     feedback = "Recommendation review budget exhausted."
-    for _ in range(config.MAX_RECOMMENDATION_ROUNDS):
+    for round_index in range(config.MAX_RECOMMENDATION_ROUNDS):
         try:
             memo = _call(optimizer, "optimize", request, active_policy)
             request = {**packet, "draft": memo}
@@ -79,8 +79,10 @@ def recommendation_agent(
             if feedback.casefold() == "accept":
                 result.memo = memo
                 return result
-        except (OpenRouterError, TimeoutError) as error:
+        except (ModelError, TimeoutError) as error:
             feedback = f"Recommendation review failed: {error}"
+            if round_index + 1 < config.MAX_RECOMMENDATION_ROUNDS:
+                wait_before_retry(round_index)
         request["feedback"] = feedback
     result.escalation = feedback
     return result
