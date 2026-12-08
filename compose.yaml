@@ -8,7 +8,10 @@ services:
     depends_on:
       evidence:
         condition: service_healthy
+      postgres:
+        condition: service_healthy
     environment:
+      DATABASE_URL: ${DATABASE_URL:-postgresql+psycopg://underwriting:underwriting@postgres:5432/underwriting}
       OPENROUTER_API_KEY: ${OPENROUTER_API_KEY:-}
       OPENROUTER_MODEL: ${OPENROUTER_MODEL:-}
       PHOENIX_COLLECTOR_ENDPOINT: ${PHOENIX_COLLECTOR_ENDPOINT:-http://host.docker.internal:6006/v1/traces}
@@ -31,3 +34,40 @@ services:
       timeout: 3s
       retries: 5
       start_period: 5s
+
+  # Local/Compose PostgreSQL for durable stage jobs and handoffs.
+  # Production / AWS note: this container can be replaced by Amazon RDS for PostgreSQL
+  # by setting DATABASE_URL (e.g., via AWS Secrets Manager in the ECS Task Definition).
+  postgres:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER:-underwriting}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-underwriting}
+      POSTGRES_DB: ${POSTGRES_DB:-underwriting}
+    ports:
+      - "127.0.0.1:${POSTGRES_PORT:-5432}:5432"
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-underwriting} -d ${POSTGRES_DB:-underwriting}"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+
+  worker:
+    image: underwriting-agent:local
+    pull_policy: never
+    command: ["python", "-m", "src.views.worker"]
+    depends_on:
+      # Start after intake so only one process creates the tables on a fresh database.
+      intake:
+        condition: service_healthy
+      postgres:
+        condition: service_healthy
+      evidence:
+        condition: service_healthy
+    environment:
+      DATABASE_URL: ${DATABASE_URL:-postgresql+psycopg://underwriting:underwriting@postgres:5432/underwriting}
+      OPENROUTER_API_KEY: ${OPENROUTER_API_KEY:-}
+      OPENROUTER_MODEL: ${OPENROUTER_MODEL:-}
+      PHOENIX_COLLECTOR_ENDPOINT: ${PHOENIX_COLLECTOR_ENDPOINT:-http://host.docker.internal:6006/v1/traces}
+      PHOENIX_PROJECT_NAME: ${PHOENIX_PROJECT_NAME:-underwriting-agent}
+      EVIDENCE_MCP_URL: http://evidence:48801/mcp

@@ -1,4 +1,3 @@
-import http.server
 import json
 import runpy
 import sys
@@ -10,8 +9,10 @@ import pytest
 
 from src import observability
 from src.agents.enrichment.models import Report
+from src.providers import postgres
 from src.providers.review_models import review_models
 from src.retry import with_retries
+from src.views import workspace_server
 
 VIEWS = Path(__file__).resolve().parents[1] / "src" / "views"
 
@@ -46,29 +47,32 @@ def _web_cli_closes_server_after_interrupt(monkeypatch):
     running = server.return_value.__enter__.return_value
     running.server_port = 7788
     running.serve_forever.side_effect = KeyboardInterrupt
-    monkeypatch.setattr(http.server, "ThreadingHTTPServer", server)
+    monkeypatch.setattr(workspace_server, "WorkspaceServer", server)
+    monkeypatch.setattr(postgres, "create_db_engine", Mock())
+    init_db = Mock()
+    monkeypatch.setattr(postgres, "init_db", init_db)
     monkeypatch.setattr(observability, "configure_tracing", Mock())
     monkeypatch.setattr(sys, "argv", ["web", "--port", "7788"])
 
     runpy.run_path(str(VIEWS / "web.py"), run_name="__main__")
 
-    return server, running
+    return server, running, init_db
 
 
 def test_web_cli_closes_server_after_interrupt_binds_requested_port(monkeypatch):
-    server, _ = _web_cli_closes_server_after_interrupt(monkeypatch)
+    server, _, _ = _web_cli_closes_server_after_interrupt(monkeypatch)
 
     assert server.call_args.args[0] == ("127.0.0.1", 7788)
 
 
 def test_web_cli_closes_server_after_interrupt_starts_server(monkeypatch):
-    _, running = _web_cli_closes_server_after_interrupt(monkeypatch)
+    _, running, _ = _web_cli_closes_server_after_interrupt(monkeypatch)
 
     assert running.serve_forever.call_count == 1
 
 
 def test_web_cli_closes_server_after_interrupt_closes_server(monkeypatch):
-    server, _ = _web_cli_closes_server_after_interrupt(monkeypatch)
+    server, _, _ = _web_cli_closes_server_after_interrupt(monkeypatch)
 
     assert server.return_value.__exit__.call_count == 1
 
@@ -306,3 +310,9 @@ def test_review_cli_rejects_invalid_limits_describes_invalid_limit(
     _review_cli_rejects_invalid_limits(monkeypatch, flag, value)
 
     assert message in capsys.readouterr().err
+
+
+def test_web_cli_closes_server_after_interrupt_initializes_tables(monkeypatch):
+    _, _, init_db = _web_cli_closes_server_after_interrupt(monkeypatch)
+
+    assert init_db.call_count == 1

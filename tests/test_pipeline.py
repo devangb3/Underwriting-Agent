@@ -303,30 +303,55 @@ def test_conflicted_interview_cannot_begin_review():
         parse_review({"draft": draft, "as_of": "2026-11-11"})
 
 
-def _web_review_with_completed_draft(monkeypatch):
-    from http.server import ThreadingHTTPServer
+def _web_review_with_completed_draft(tmp_path):
     from threading import Thread
     from urllib.request import Request, urlopen
 
+    from src.controllers.intake_service import IntakeService
+    from src.controllers.review_query import ReviewQueryService
+    from src.controllers.worker import PipelineStageExecutor, StageWorker, WorkerConfig
+    from src.providers.postgres import (
+        SqlAlchemyWorkflowStore,
+        create_db_engine,
+        init_db,
+    )
     from src.views.web import IntakeHandler
+    from src.views.workspace_server import WorkspaceServer
 
     enrichment, unused = Mock(), Mock()
     enrichment.tool_turn.return_value = _turn(_call("list_premises"))
     models = ReviewModels(unused, enrichment, unused, unused, unused)
-    monkeypatch.setattr("src.views.web.review_models", lambda: models)
+    engine = create_db_engine(f"sqlite:///{tmp_path / 'workflow.db'}")
+    init_db(engine)
+    store = SqlAlchemyWorkflowStore(engine)
+    worker = StageWorker(
+        store, PipelineStageExecutor(models), config=WorkerConfig(max_attempts=1)
+    )
     body = json.dumps({"draft": _web_draft(), "as_of": CUTOFF.isoformat()}).encode()
-    with ThreadingHTTPServer(("127.0.0.1", 0), IntakeHandler) as server:
-        thread = Thread(target=server.handle_request)
+    address = ("127.0.0.1", 0)
+    reviews = ReviewQueryService(store)
+    with WorkspaceServer(
+        address, IntakeHandler, IntakeService(store), reviews
+    ) as server:
+        thread = Thread(target=server.serve_forever, kwargs={"poll_interval": 0.01})
         thread.start()
-        request = Request(
-            f"http://127.0.0.1:{server.server_port}/api/review",
-            data=body,
-            headers={"Content-Type": "application/json"},
-        )
+        base = f"http://127.0.0.1:{server.server_port}"
         try:
-            with urlopen(request, timeout=5) as response:
-                result = json.load(response)
+            submit = Request(
+                f"{base}/api/review",
+                data=body,
+                headers={
+                    "Content-Type": "application/json",
+                    "Idempotency-Key": "pipeline-web-review",
+                },
+            )
+            with urlopen(submit, timeout=5) as response:
+                receipt = json.load(response)
+            worker.drain()
+            with urlopen(f"{base}{receipt['status_url']}", timeout=5) as response:
+                result = json.load(response)["review"]
         finally:
+            server.shutdown()
             thread.join(timeout=5)
 
     return result, unused
@@ -334,24 +359,24 @@ def _web_review_with_completed_draft(monkeypatch):
 
 @pytest.mark.integration
 @pytest.mark.usefixtures("services")
-def test_web_review_with_completed_draft_reaches_enrichment(monkeypatch):
-    result, _ = _web_review_with_completed_draft(monkeypatch)
+def test_web_review_with_completed_draft_reaches_enrichment(tmp_path):
+    result, _ = _web_review_with_completed_draft(tmp_path)
 
     assert result["failed_stage"] == "enrichment"
 
 
 @pytest.mark.integration
 @pytest.mark.usefixtures("services")
-def test_web_review_with_completed_draft_preserves_cutoff(monkeypatch):
-    result, _ = _web_review_with_completed_draft(monkeypatch)
+def test_web_review_with_completed_draft_preserves_cutoff(tmp_path):
+    result, _ = _web_review_with_completed_draft(tmp_path)
 
     assert result["as_of"] == CUTOFF.isoformat()
 
 
 @pytest.mark.integration
 @pytest.mark.usefixtures("services")
-def test_web_review_with_completed_draft_skips_unused_models(monkeypatch):
-    _, unused = _web_review_with_completed_draft(monkeypatch)
+def test_web_review_with_completed_draft_skips_unused_models(tmp_path):
+    _, unused = _web_review_with_completed_draft(tmp_path)
 
     assert unused.mock_calls == []
 

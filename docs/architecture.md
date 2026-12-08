@@ -43,3 +43,14 @@ Delivery is **at least once**. If a worker crashes after a model responds but be
 Start with one job table and a bounded worker pool that processes independent cases in parallel. Per-stage concurrency limits can protect slow inspection services or model rate limits. Monitor queue depth and the age of the oldest ready job. When the service hits its intake limit, return a retryable error instead of accepting more work.
 
 Trace every attempt by case, review version, stage, and attempt number. Record input and output references, queue wait time, run duration, outcome, and token usage. Include retry tokens in total case cost, and mark usage as unknown if a worker loses a response. Measure end-to-end latency from application acceptance to final decision or human escalation, including queue waits and retry delays.
+
+## Persistence implementation and RDS migration note
+
+The durable message-passing layer is implemented with **SQLAlchemy 2.x** and **psycopg** (`src/providers/postgres/orm.py`) using five tables (`cases`, `reviews`, `stage_jobs`, `stage_handoffs`, `stage_attempts`), initialized automatically at startup via `Base.metadata.create_all()`. Token and cost accounting remain in the Phoenix OpenTelemetry layer.
+
+- **Request flow:** The workspace (`src/views/web.py`) and the worker (`src/views/worker.py`) share the same database and never call each other.
+  1. `POST /api/review` requires an `Idempotency-Key` header. `IntakeService` creates the case, review version 1, and a ready `enrichment` job, then the endpoint returns `202` with a `status_url`. Reusing a key with the same draft returns the existing case. Reusing it with a different draft returns `409`. When `--max-ready-jobs` stage jobs are already waiting, the endpoint returns `429`.
+  2. Workers lease jobs, run one stage each, and commit the handoff plus the next job in one transaction.
+  3. `GET /api/reviews/<case_id>[/<version>]` returns the status, the stages completed so far, and the finished review once the case is `decided` or `human_review`. The browser polls this URL until the review closes.
+- **Local / Compose deployment:** Docker Compose runs a local `postgres:16-alpine` container alongside the worker (`python -m src.views.worker`). Pass `--stages <stage>` to run a single-agent worker container (e.g., `risk_scoring` or `recommendation`) for isolated deployments.
+- **Migrating to Amazon RDS:** No application code changes are required to move from local PostgreSQL to Amazon RDS for PostgreSQL. Point `DATABASE_URL` at the RDS endpoint (injected from AWS Secrets Manager via the ECS Task Execution Role) and allow TCP `5432` from the ECS task security group to the RDS security group.

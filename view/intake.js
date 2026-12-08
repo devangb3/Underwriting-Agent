@@ -122,7 +122,7 @@ let lastReview = null;
 let busy = false;
 let reviewing = false;
 let typingBubble = null;
-let reviewStageTimer = null;
+let reviewPolling = null;
 
 function showStatus(id, text = "") {
   const element = find(id);
@@ -228,44 +228,56 @@ function applyReviewStepper(review) {
   setStagePill(`Decision: ${verdict.label}`);
 }
 
-function startReviewStageAnimation() {
-  let activeIdx = 1;
-  const labels = {
-    1: "Checking premises records…",
-    2: "Scoring against rubric R1…",
-    3: "Drafting and checking the memo…",
-  };
-  const renderStep = () => {
-    const state = { intake: "complete", labels: { intake: "Draft complete" } };
-    for (let i = 1; i < stages.length; i++) {
-      const stage = stages[i];
-      if (i < activeIdx) {
-        state[stage] = "complete";
-        state.labels[stage] = "Completed";
-      } else if (i === activeIdx) {
-        state[stage] = "running";
-        state.labels[stage] = labels[i];
-      } else {
-        state[stage] = "idle";
-      }
+const runningLabels = {
+  enrichment: "Checking premises records…",
+  risk_scoring: "Scoring against rubric R1…",
+  recommendation: "Drafting and checking the memo…",
+};
+const reviewPollMs = 1500;
+const reviewPollLimitMs = 10 * 60 * 1000;
+
+function showReviewProgress(completedStages) {
+  const done = new Set(completedStages);
+  const active = stages.find((stage) => stage !== "intake" && !done.has(stage));
+  const state = { intake: "complete", labels: { intake: "Draft complete" } };
+  for (const stage of stages.slice(1)) {
+    if (done.has(stage)) {
+      state[stage] = "complete";
+      state.labels[stage] = "Completed";
+    } else if (stage === active) {
+      state[stage] = "running";
+      state.labels[stage] = runningLabels[stage];
+    } else {
+      state[stage] = "idle";
     }
-    updateStepper(state);
-    setStagePill(labels[activeIdx]);
-    find("decision-loading-subtitle").textContent = labels[activeIdx];
-  };
-  renderStep();
-  clearInterval(reviewStageTimer);
-  reviewStageTimer = setInterval(() => {
-    if (activeIdx < stages.length - 1) {
-      activeIdx += 1;
-      renderStep();
-    }
-  }, 4500);
+  }
+  updateStepper(state);
+  const label = runningLabels[active] ?? "Finishing review…";
+  setStagePill(label);
+  find("decision-loading-subtitle").textContent = label;
 }
 
-function stopReviewStageAnimation() {
-  clearInterval(reviewStageTimer);
-  reviewStageTimer = null;
+async function pollReview(statusUrl) {
+  const poll = { cancelled: false };
+  reviewPolling = poll;
+  const deadline = Date.now() + reviewPollLimitMs;
+  while (!poll.cancelled) {
+    const response = await fetch(statusUrl, { cache: "no-store" });
+    const progress = await response.json();
+    if (!response.ok) throw new Error(progress.error ?? "Review status is unavailable.");
+    if (progress.review) return progress.review;
+    showReviewProgress(progress.completed_stages);
+    if (Date.now() > deadline) {
+      throw new Error(`Review ${progress.case_id} is still running. Check back later.`);
+    }
+    await new Promise((resolve) => setTimeout(resolve, reviewPollMs));
+  }
+  return null;
+}
+
+function stopReviewPolling() {
+  if (reviewPolling) reviewPolling.cancelled = true;
+  reviewPolling = null;
 }
 
 function refreshControls() {
@@ -892,7 +904,7 @@ reset.addEventListener("click", () => {
   draft = null;
   question = null;
   clearReviewDisplay();
-  stopReviewStageAnimation();
+  stopReviewPolling();
   transcript.replaceChildren(introduction.cloneNode(true));
   find("document-list").replaceChildren();
   find("sources").hidden = true;
@@ -921,20 +933,24 @@ reviewButton.addEventListener("click", async () => {
   find("decision-loading").hidden = false;
   find("decision-card").hidden = true;
   section.scrollIntoView({ behavior: "smooth", block: "nearest" });
-  startReviewStageAnimation();
+  showReviewProgress([]);
 
   try {
     const response = await fetch("/api/review", {
       method: "POST",
-      headers: { "Content-Type": "application/json" },
+      headers: {
+        "Content-Type": "application/json",
+        "Idempotency-Key": crypto.randomUUID(),
+      },
       body: JSON.stringify({ draft, as_of: reviewDate.value }),
     });
-    const result = await response.json();
-    if (!response.ok) throw new Error(result.error ?? "Review is unavailable.");
-    stopReviewStageAnimation();
-    renderReview(result);
+    const receipt = await response.json();
+    if (!response.ok) throw new Error(receipt.error ?? "Review is unavailable.");
+    const review = await pollReview(receipt.status_url);
+    stopReviewPolling();
+    if (review) renderReview(review);
   } catch (error) {
-    stopReviewStageAnimation();
+    stopReviewPolling();
     find("decision-loading").hidden = true;
     if (lastReview) {
       find("decision-card").hidden = false;
