@@ -20,7 +20,7 @@ from src.models.tool_chat import (
 from src.observability import model_span
 from src.providers.structured_output import schema_instruction, strip_json_fence
 
-DEFAULT_MODEL = "openai.gpt-6.2-sol"
+DEFAULT_MODEL = "us.openai.gpt-6.2-sol"
 DEFAULT_REGION = "us-east-1"
 MAX_TOKENS = 2048
 

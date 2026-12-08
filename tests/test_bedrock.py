@@ -150,7 +150,7 @@ def test_bedrock_blank_region_raises_bedrock_error() -> None:
 
 def test_bedrock_tool_turn_sends_model_id_and_tool_config() -> None:
     client = _FakeConverseClient(_tool_use_response())
-    adapter = Bedrock(model="openai.gpt-6.2-sol", client=client)
+    adapter = Bedrock(model="us.openai.gpt-6.2-sol", client=client)
     messages: list[Message] = [
         {"role": "system", "content": "Assess risk."},
         {"role": "user", "content": '{"premises_id":"B12"}'},

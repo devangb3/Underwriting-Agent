@@ -11,6 +11,7 @@
 - Important design decisions are recorded in docs/
 - Keep the code simple to read as well
 - Keep model instructions in .txt files under each agent's prompts/ directory. The short validation retry instruction can stay inline. Pass user input directly and serialize structured request data in Python.
+- AWS CLI will not be configured
 
 
 ## Code
