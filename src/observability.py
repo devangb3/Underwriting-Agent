@@ -20,6 +20,8 @@ tracer = trace.get_tracer("underwriting")
 
 
 def configure_tracing() -> None:
+    if os.getenv("DISABLE_TRACING", "").strip().lower() in {"1", "true", "yes"}:
+        return
     register(
         project_name=os.getenv("PHOENIX_PROJECT_NAME", "underwriting-agent"),
         endpoint=os.getenv(
