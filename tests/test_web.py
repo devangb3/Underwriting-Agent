@@ -178,7 +178,7 @@ def _workspace_translates_intake_failures(workspace, monkeypatch, failure):
 
 INTAKE_FAILURE_CASES = [
     (OutsideIntakeScope("outside scope"), 200, "scope_notice", "outside scope"),
-    (OpenRouterError("offline"), 502, "error", "offline"),
+    (OpenRouterError("offline"), 502, "error", "The model is unavailable."),
     (
         IntakeError("invalid"),
         502,
@@ -212,7 +212,7 @@ def test_workspace_translates_intake_failures_serializes_error(
 ):
     _, response = _workspace_translates_intake_failures(workspace, monkeypatch, failure)
 
-    assert json.loads(response) == {key: message}
+    assert json.loads(response)[key] == message
 
 
 def _review_without_provider_credentials(workspace, monkeypatch):
@@ -238,7 +238,22 @@ def test_review_without_provider_credentials_returns_error_status(
     assert status == 502
 
 
-def test_review_without_provider_credentials_names_missing_key(workspace, monkeypatch):
+def test_review_without_provider_credentials_returns_safe_message(
+    workspace, monkeypatch
+):
     _, response = _review_without_provider_credentials(workspace, monkeypatch)
 
-    assert "OPENROUTER_API_KEY" in json.loads(response)["error"]
+    assert json.loads(response)["error"] == "The model is unavailable."
+
+
+def test_unexpected_web_failure_returns_a_safe_json_response(workspace, monkeypatch):
+    monkeypatch.setattr(
+        web, "parse_request", Mock(side_effect=RuntimeError("private input"))
+    )
+
+    status, body = _request(workspace, "POST", "/api/intake", "{}")
+
+    assert (status, json.loads(body)["error"]) == (
+        500,
+        "The request could not be completed.",
+    )

@@ -1,6 +1,7 @@
 """Phoenix export and OpenInference spans shared by the underwriting agents."""
 
 import json
+import logging
 import os
 from collections.abc import Callable, Generator
 from contextlib import contextmanager
@@ -8,6 +9,7 @@ from dataclasses import asdict, is_dataclass
 from datetime import date
 from functools import wraps
 from inspect import signature
+from traceback import format_tb
 
 from opentelemetry import trace
 from phoenix.otel import register
@@ -17,9 +19,28 @@ from src.models.language_model import ModelDocument
 from src.models.tool_chat import Message, ToolCall
 
 tracer = trace.get_tracer("underwriting")
+logger = logging.getLogger(__name__)
+
+
+def log_failure(operation: str, exc: Exception, case_id: str = "-") -> None:
+    """Record stack locations without logging exception messages or local values."""
+    logger.error(
+        "%s failed case_id=%s exception=%s\n%s",
+        operation,
+        case_id,
+        type(exc).__name__,
+        "".join(format_tb(exc.__traceback__)),
+    )
 
 
 def configure_tracing() -> None:
+    try:
+        _register_tracing()
+    except Exception as exc:
+        log_failure("configure tracing", exc)
+
+
+def _register_tracing() -> None:
     register(
         project_name=os.getenv("PHOENIX_PROJECT_NAME", "underwriting-agent"),
         endpoint=os.getenv(
@@ -44,9 +65,14 @@ def _json_value(value: object) -> object:
 
 
 def record_value(span: trace.Span, key: str, value: object) -> None:
-    if span.is_recording():
-        span.set_attribute(f"{key}.value", json.dumps(value, default=_json_value))
-        span.set_attribute(f"{key}.mime_type", "application/json")
+    if os.getenv("UNDERWRITING_TRACE_PAYLOADS") != "1":
+        return
+    try:
+        if span.is_recording():
+            span.set_attribute(f"{key}.value", json.dumps(value, default=_json_value))
+            span.set_attribute(f"{key}.mime_type", "application/json")
+    except Exception as exc:
+        log_failure("record trace payload", exc)
 
 
 def observed[**P, R](
@@ -84,8 +110,7 @@ def tool_span(call: ToolCall) -> Generator[trace.Span, None, None]:
     with tracer.start_as_current_span(
         name, attributes={"openinference.span.kind": "TOOL", "tool.name": name}
     ) as span:
-        span.set_attribute("input.value", call.function.arguments)
-        span.set_attribute("input.mime_type", "application/json")
+        record_value(span, "input", call.function.arguments)
         yield span
 
 

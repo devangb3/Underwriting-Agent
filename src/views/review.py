@@ -4,6 +4,7 @@ import json
 from argparse import ArgumentParser
 from datetime import date
 from pathlib import Path
+from uuid import uuid4
 
 from src.agents.recommendation.policy import (
     DEFAULT_POLICY_VERSION,
@@ -13,7 +14,8 @@ from src.agents.recommendation.policy import (
 from src.agents.risk_scoring.rubric import DEFAULT_RUBRIC, RubricError, get_rubric
 from src.controllers.pipeline import run_review
 from src.models.language_model import ModelError
-from src.observability import configure_tracing
+from src.models.review import Review
+from src.observability import configure_tracing, log_failure
 from src.providers.review_models import review_models
 from src.views.cli_limits import LIMITS, parse_with_limits
 
@@ -42,14 +44,30 @@ def main() -> None:
                 print(json.dumps({"file": str(path), "error": str(error)}), flush=True)
                 failed = True
                 continue
-            review = run_review(
-                narrative, args.as_of, models, rubric=rubric, policy=policy
-            )
+            case_id = str(uuid4())
+            try:
+                review = run_review(
+                    narrative,
+                    args.as_of,
+                    models,
+                    rubric=rubric,
+                    policy=policy,
+                    case_id=case_id,
+                )
+                result = review.model_dump(mode="json")
+            except Exception as exc:
+                log_failure("batch case", exc, case_id)
+                result = Review(
+                    case_id=case_id,
+                    as_of=args.as_of,
+                    escalation="An unexpected processing error requires an underwriter.",
+                    failed_stage="intake",
+                ).model_dump(mode="json")
             print(
-                json.dumps({"file": str(path), **review.model_dump(mode="json")}),
+                json.dumps({"file": str(path), **result}),
                 flush=True,
             )
-            failed |= review.failed_stage is not None
+            failed |= result["failed_stage"] is not None
         if failed:
             parser.exit(1)
 

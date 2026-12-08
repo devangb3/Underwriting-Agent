@@ -18,7 +18,7 @@ from src.models.domain import Application
 from src.models.evidence_gateway import EvidenceError, EvidenceGateway
 from src.models.language_model import ModelError
 from src.models.review import Review, ReviewModels, Stage
-from src.observability import record_value, tracer
+from src.observability import log_failure, record_value, tracer
 
 
 def run_review(
@@ -30,8 +30,9 @@ def run_review(
     rubric: Rubric = DEFAULT_RUBRIC,
     policy: Policy | None = None,
     evidence: EvidenceGateway | None = None,
+    case_id: str | None = None,
 ) -> Review:
-    case_id = str(uuid4())
+    case_id = case_id or str(uuid4())
     site = None
     assessment = None
     stage: Stage = "intake"
@@ -69,7 +70,9 @@ def run_review(
                 policy=decision.policy,
                 decision=decision.decision,
                 memo=decision.memo,
-                escalation=decision.escalation,
+                escalation="Recommendation needs an underwriter."
+                if decision.escalation is not None
+                else None,
                 failed_stage=stage if decision.escalation is not None else None,
             )
         except (
@@ -82,12 +85,23 @@ def run_review(
             ModelError,
             TimeoutError,
         ) as error:
+            log_failure(stage, error, case_id)
             review = Review(
                 case_id=case_id,
                 as_of=cutoff,
                 premises_id=site,
                 assessment=assessment,
-                escalation=str(error) or type(error).__name__,
+                escalation=f"Automated {stage.replace('_', ' ')} could not complete.",
+                failed_stage=stage,
+            )
+        except Exception as exc:
+            log_failure(stage, exc, case_id)
+            review = Review(
+                case_id=case_id,
+                as_of=cutoff,
+                premises_id=site,
+                assessment=assessment,
+                escalation="An unexpected processing error requires an underwriter.",
                 failed_stage=stage,
             )
         record_value(span, "output", review)
