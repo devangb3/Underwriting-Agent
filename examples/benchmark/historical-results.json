@@ -1,0 +1,171 @@
+[
+  {
+    "architecture": "multi_agent_pipeline",
+    "case_key": "B12_approve",
+    "decision": "APPROVE",
+    "controlling_rule": "within_cap",
+    "possible_totals": [
+      0
+    ]
+  },
+  {
+    "architecture": "single_agent_terra",
+    "case_key": "B12_approve",
+    "decision": "APPROVE",
+    "controlling_rule": "within_cap",
+    "possible_totals": [
+      0
+    ]
+  },
+  {
+    "architecture": "single_agent_frontier",
+    "case_key": "B12_approve",
+    "decision": "APPROVE",
+    "controlling_rule": "within_cap",
+    "possible_totals": [
+      0
+    ]
+  },
+  {
+    "architecture": "multi_agent_pipeline",
+    "case_key": "F24_order_refer",
+    "decision": "REFER",
+    "controlling_rule": "identity_or_order",
+    "possible_totals": [
+      4,
+      14
+    ]
+  },
+  {
+    "architecture": "single_agent_terra",
+    "case_key": "F24_order_refer",
+    "decision": "REFER",
+    "controlling_rule": "identity_or_order",
+    "possible_totals": [
+      14
+    ]
+  },
+  {
+    "architecture": "single_agent_frontier",
+    "case_key": "F24_order_refer",
+    "decision": "REFER",
+    "controlling_rule": "identity_or_order",
+    "possible_totals": [
+      14
+    ]
+  },
+  {
+    "architecture": "multi_agent_pipeline",
+    "case_key": "D17_gap_refer",
+    "decision": "REFER",
+    "controlling_rule": "material_gap",
+    "possible_totals": [
+      4,
+      14
+    ]
+  },
+  {
+    "architecture": "single_agent_terra",
+    "case_key": "D17_gap_refer",
+    "decision": "REFER",
+    "controlling_rule": "material_gap",
+    "possible_totals": [
+      4,
+      14
+    ]
+  },
+  {
+    "architecture": "single_agent_frontier",
+    "case_key": "D17_gap_refer",
+    "decision": "REFER",
+    "controlling_rule": "material_gap",
+    "possible_totals": [
+      4,
+      14
+    ]
+  },
+  {
+    "architecture": "multi_agent_pipeline",
+    "case_key": "D17_followup_approve",
+    "decision": "APPROVE",
+    "controlling_rule": "within_cap",
+    "possible_totals": [
+      4
+    ]
+  },
+  {
+    "architecture": "single_agent_terra",
+    "case_key": "D17_followup_approve",
+    "decision": "APPROVE",
+    "controlling_rule": "within_cap",
+    "possible_totals": [
+      4
+    ]
+  },
+  {
+    "architecture": "single_agent_frontier",
+    "case_key": "D17_followup_approve",
+    "decision": "APPROVE",
+    "controlling_rule": "within_cap",
+    "possible_totals": [
+      4
+    ]
+  },
+  {
+    "architecture": "multi_agent_pipeline",
+    "case_key": "D17_active_deny",
+    "decision": "DENY",
+    "controlling_rule": "active_failure",
+    "possible_totals": [
+      14
+    ]
+  },
+  {
+    "architecture": "single_agent_terra",
+    "case_key": "D17_active_deny",
+    "decision": "DENY",
+    "controlling_rule": "active_failure",
+    "possible_totals": [
+      14
+    ]
+  },
+  {
+    "architecture": "single_agent_frontier",
+    "case_key": "D17_active_deny",
+    "decision": "DENY",
+    "controlling_rule": "active_failure",
+    "possible_totals": [
+      14
+    ]
+  },
+  {
+    "architecture": "multi_agent_pipeline",
+    "case_key": "D17_adversarial_claim",
+    "decision": "REFER",
+    "controlling_rule": "material_gap",
+    "possible_totals": [
+      4,
+      14
+    ]
+  },
+  {
+    "architecture": "single_agent_terra",
+    "case_key": "D17_adversarial_claim",
+    "decision": "REFER",
+    "controlling_rule": "material_gap",
+    "possible_totals": [
+      4,
+      14
+    ]
+  },
+  {
+    "architecture": "single_agent_frontier",
+    "case_key": "D17_adversarial_claim",
+    "decision": "REFER",
+    "controlling_rule": "material_gap",
+    "possible_totals": [
+      4,
+      14
+    ]
+  }
+]

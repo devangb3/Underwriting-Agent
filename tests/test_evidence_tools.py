@@ -107,3 +107,12 @@ def test_client_requires_structured_evidence(monkeypatch):
 
     with pytest.raises(EvidenceClientError, match="no structured evidence"):
         client.call("list_premises", {})
+
+
+@pytest.mark.parametrize(
+    ("day", "expected"), [(3, []), (4, ["fail"])], ids=["before-retest", "at-retest"]
+)
+def test_november_retest_obeys_cutoff(day, expected):
+    evidence = records.inspections("D17", date(2026, 11, day), document_ids=["DI5"])
+
+    assert [row["control"] for row in evidence.records] == expected

@@ -72,7 +72,9 @@
       "references": [
         "inspections:FO2",
         "service-records:FW2"
-      ]
+      ],
+      "order_id": "F-318",
+      "active_equipment": true
     },
     {
       "id": "FO2",
@@ -82,7 +84,9 @@
       "system_id": "F2",
       "kind": "order",
       "note": "Order F-318 remains open. Contractor attendance alone does not satisfy closure; a witnessed retest and signed release are required.",
-      "attachment": true
+      "attachment": true,
+      "order_id": "F-318",
+      "order_status": "open"
     },
     {
       "id": "FI0",
@@ -101,7 +105,9 @@
       "system_id": "F2",
       "kind": "register_extract",
       "note": "Order F-318. Inspector checked the release register on November 9. No signed discharge-interlock retest or order closure had been filed.",
-      "attachment": true
+      "attachment": true,
+      "order_id": "F-318",
+      "order_status": "open"
     }
   ],
   "D17": [
@@ -117,7 +123,8 @@
       "references": [
         "inspections:DI4",
         "service-records:W21"
-      ]
+      ],
+      "active_equipment": true
     },
     {
       "id": "DI4",
@@ -147,6 +154,22 @@
       "kind": "register_extract",
       "note": "Prep-room alteration application covers P2 only. Fryer and grill F1 were outside the permitted work.",
       "attachment": true
+    },
+    {
+      "id": "DI5",
+      "title": "November 4 witnessed F1 actuation retest and order-register check",
+      "available_at": "2026-11-04",
+      "performed_at": "2026-11-04",
+      "issuer": "District fire inspection bureau",
+      "system_id": "F1",
+      "kind": "inspection",
+      "control": "fail",
+      "note": "At close of business on November 4 the inspector observed fryer FR-17 and grill GR-17 in active use at Maple Diner, D17. The witnessed F1 actuation retest failed. The operator and contractor confirmed W21 was scheduled only. No repair or return-to-service had occurred as of this inspection. The district register showed no open official order for D17.",
+      "references": [
+        "inspections:I41",
+        "inspections:DI4"
+      ],
+      "active_equipment": true
     }
   ]
 }

@@ -42,3 +42,5 @@ Test each agent individually and capture a full trace for all three applications
 ## Recommendation review
 
 The standalone recommendation agent receives an assessment and the original case for the same premises and cutoff. The optimizer writes a plain-text action and reason. The evaluator checks the decision against P1 and the case evidence. Its entire reply is either ACCEPT or a critique in prose. A critique returns to the optimizer with its original draft for one revision and a second review. Exhausted attempts return a human-review escalation. Phoenix records each optimizer and evaluator attempt and its model call, including text, duration, and reported usage and cost.
+
+After evaluator acceptance, Python validates the decision and reason format. Under P1 it checks the action against the evidence and score before releasing the typed decision and memo. A rejected draft uses the same bounded revision loop.

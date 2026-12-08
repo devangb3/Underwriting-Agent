@@ -59,7 +59,7 @@ def _pipeline_with_opened_evidence(site, name, inspection, exposure, control):
                 "inspections",
                 premises_id=site,
                 as_of=CUTOFF.isoformat(),
-                document_ids=[inspection],
+                document_ids=[inspection, "FO2"] if site == "F24" else [inspection],
             )
         ),
         _turn(
@@ -78,6 +78,11 @@ def _pipeline_with_opened_evidence(site, name, inspection, exposure, control):
         "missing_evidence": None,
     }
     findings = dict.fromkeys(("cooking", "suppression", "exhaust", "losses"), finding)
+    findings["losses"] = {
+        "reason": "Carrier records outstanding.",
+        "evidence_ids": [],
+        "missing_evidence": "Three-year carrier history",
+    }
     scoring.tool_turn.side_effect = [
         _turn(_call("get_records", ids=[inspection])),
         _turn(
@@ -89,8 +94,9 @@ def _pipeline_with_opened_evidence(site, name, inspection, exposure, control):
                             "cooking": exposure,
                             "suppression": control,
                             "exhaust": "current",
-                            "losses": "zero",
+                            "losses": loss,
                         }
+                        for loss in ("zero", "one", "two_or_more")
                     ],
                 }
             )
@@ -131,7 +137,7 @@ def test_pipeline_with_opened_evidence_returns_memo(
         site, name, inspection, exposure, control
     )
 
-    assert review.memo == "Refer for the outstanding records."
+    assert review.memo == ("Refer for the outstanding records.")
 
 
 @pytest.mark.integration
@@ -161,7 +167,7 @@ def test_pipeline_with_opened_evidence_forwards_possible_totals(
         site, name, inspection, exposure, control
     )
 
-    assert packet["assessment"]["possible_totals"] == [score]
+    assert packet["assessment"]["possible_totals"] == [score, score + 1, score + 3]
 
 
 @pytest.mark.integration

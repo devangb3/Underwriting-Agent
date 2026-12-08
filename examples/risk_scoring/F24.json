@@ -21,7 +21,9 @@
           "references": [
             "inspections:FO2",
             "service-records:FW2"
-          ]
+          ],
+          "order_id": "F-318",
+          "active_equipment": true
         },
         {
           "id": "FO2",
@@ -31,7 +33,9 @@
           "system_id": "F2",
           "kind": "order",
           "note": "Order F-318 remains open. Contractor attendance alone does not satisfy closure; a witnessed retest and signed release are required.",
-          "attachment": true
+          "attachment": true,
+          "order_id": "F-318",
+          "order_status": "open"
         },
         {
           "id": "FI0",
@@ -50,7 +54,9 @@
           "system_id": "F2",
           "kind": "register_extract",
           "note": "Order F-318. Inspector checked the release register on November 9. No signed discharge-interlock retest or order closure had been filed.",
-          "attachment": true
+          "attachment": true,
+          "order_id": "F-318",
+          "order_status": "open"
         }
       ]
     },

@@ -105,3 +105,25 @@ uv run --locked --env-file .env python -m src.agents.recommendation examples/ris
 ```
 
 The result includes the accepted memo or escalation reason. Phoenix shows each optimizer and evaluator attempt.
+
+### Reproduce the grading cases
+
+From the repository root, these runs use the locked environment and require no model credentials.
+
+```sh
+uv run --locked pytest -q tests/test_enrichment.py tests/test_risk_scoring.py tests/test_recommendation.py
+uv run --locked python -m scripts.grade_benchmark
+uv run --locked python -m scripts.replay_timeouts
+```
+
+The benchmark regrades the decisions, controlling rules and exact totals captured in the original six-case runs. F24 requires `[14]` and `REFER` because order F-318 remains open. The historical pipeline returned `[4, 14]`, giving it 5/6. Both single-agent baselines scored 6/6.
+
+The timeout replay injects a persistent failure first at bakery intake and then at the inspection transport call. Each output line contains the attempted operations, controller result, downstream model call count and OpenTelemetry spans. A captured run is in [bakery-timeouts.jsonl](examples/failure_runs/bakery-timeouts.jsonl).
+
+For the live November 4 denial, start the evidence server and configure OpenRouter as described above, then run:
+
+```sh
+uv run --locked --env-file .env python -m src.views.review --as-of 2026-11-04 examples/uploads/D17-nov4.txt
+```
+
+The inspection archive includes the original DI5 witnessed retest. Its November 4 publication date precedes W21 and S22. The expected result is `[14]` and `DENY` under P1.

@@ -20,7 +20,8 @@
           "references": [
             "inspections:DI4",
             "service-records:W21"
-          ]
+          ],
+          "active_equipment": true
         },
         {
           "id": "DI4",

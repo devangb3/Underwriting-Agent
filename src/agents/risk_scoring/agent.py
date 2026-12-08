@@ -4,6 +4,7 @@ import json
 from pathlib import Path
 
 from src import config
+from src.agents.risk_scoring.evidence_rules import check_findings
 from src.agents.risk_scoring.records import Case, ReadRequest, RecordStore
 from src.agents.risk_scoring.rubric import (
     DEFAULT_RUBRIC,
@@ -63,6 +64,7 @@ def score_risk(
         if not message.tool_calls:
             try:
                 findings = Findings.model_validate_json(message.content or "")
+                check_findings(case, findings)
                 return calculate(
                     case.premises_id,
                     case.as_of,

@@ -648,3 +648,62 @@ def test_research_retries_provider_agnostic_model_error_and_recovers() -> None:
     report = research(DINER, EARLY, model, evidence=gateway)
 
     assert report.premises_id == "D17"
+
+
+def test_premises_id_with_conflicting_suite_requires_clarification():
+    from mock_apis.records import list_premises
+
+    application = Application(
+        "Juniper Oven Bakery",
+        property_details={PropertyField.PREMISES: "Site B12, Suite A"},
+    )
+
+    with pytest.raises(ResearchError, match="premises"):
+        resolve(application, dict(list_premises()))
+
+
+def _bakery_loss_summary(services, ids):
+    application = Application(
+        "Juniper Oven Bakery",
+        property_details={PropertyField.PREMISES: "Site B12, Suite B"},
+    )
+    case = Investigation(application, EARLY, services)
+    case.execute(_tool_call("site", "list_premises"))
+    case.execute(
+        _tool_call(
+            "loss",
+            "loss_runs",
+            premises_id="B12",
+            insured_id="INS-B12",
+            covered_from="2023-11-01",
+            covered_through="2026-10-31",
+            as_of=EARLY.isoformat(),
+            document_ids=ids,
+        )
+    )
+    summary = json.dumps(
+        dict(
+            findings="Three claim-free years.",
+            evidence_ids=ids,
+            open_questions=["Inspection outstanding."],
+        )
+    )
+
+    return case, summary
+
+
+@pytest.mark.integration
+def test_claim_free_report_without_predecessor_run_is_rejected(services):
+    case, summary = _bakery_loss_summary(services, ["BL1"])
+
+    with pytest.raises(ValueError, match="Carrier evidence is missing from 2023-11-01"):
+        case.finish(summary)
+
+
+@pytest.mark.integration
+def test_claim_free_report_with_contiguous_carriers_is_accepted(services):
+    case, summary = _bakery_loss_summary(services, ["BL1", "BL0"])
+
+    report = case.finish(summary)
+
+    assert report.summary.evidence_ids == ["BL1", "BL0"]

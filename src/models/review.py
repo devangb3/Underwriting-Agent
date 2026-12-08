@@ -6,6 +6,7 @@ from typing import Literal
 
 from pydantic import BaseModel
 
+from src.agents.recommendation.decision import Decision
 from src.agents.risk_scoring.rubric import Assessment
 from src.models.language_model import StructuredModel, TextModel
 from src.models.tool_chat import ToolModel
@@ -29,6 +30,7 @@ class Review(BaseModel):
     premises_id: str | None = None
     assessment: Assessment | None = None
     policy: str | None = None
+    decision: Decision | None = None
     memo: str | None = None
     escalation: str | None = None
     failed_stage: Stage | None = None

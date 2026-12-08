@@ -6,6 +6,10 @@ from pydantic import TypeAdapter, ValidationError
 from src.agents.enrichment.models import Evidence, Premises
 from src.models.domain import Application, PropertyField
 
+UNIT = re.compile(
+    r"(?:\b(?:suite\b|ste\b\.?|unit\b)\s*#?\s*|(?<!\w)#\s*)([a-z0-9-]+)\b", re.I
+)
+
 SOURCES = ("inspections", "service-records", "loss-runs")
 
 
@@ -25,8 +29,10 @@ def resolve(application: Application, directory: dict[str, object]) -> Premises:
         if re.search(r"\b" + re.escape(s.id.casefold()) + r"\b", address)
         or re.search(r"\b" + re.escape(s.address.casefold()) + r"\b", address)
     ]
+    supplied_suites = set(UNIT.findall(address))
     if (
         len(matches) != 1
+        or supplied_suites - set(UNIT.findall(matches[0].address.casefold()))
         or matches[0].restaurant.casefold() != application.restaurant.casefold()
     ):
         raise ResearchError(

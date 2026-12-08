@@ -1,0 +1,75 @@
+{
+  "premises_id": "F24",
+  "as_of": "2026-11-11",
+  "rubric": "R1",
+  "findings": {
+    "cooking": {
+      "reason": "Two active fryers establish the highest cooking exposure: frying/wok/solid fuel.",
+      "evidence_ids": [
+        "FI1"
+      ],
+      "missing_evidence": null
+    },
+    "suppression": {
+      "reason": "F2 serves both fryers and failed its discharge-interlock test on 2026-10-03, after passing on 2025-10-03. Dispatch closed the 2026-10-26 visit, but the engineer reported no replacement or F2 test. Order F-318 remained open on 2026-10-30; the 2026-11-09 register search found no signed retest or closure. The 2026-10-28 pass was for dishwasher interlock DW1, not F2. Work after the vendor visit cannot be ruled out, so current and failed remain possible.",
+      "evidence_ids": [
+        "FI1",
+        "FI0",
+        "FW2",
+        "FD2",
+        "FO2",
+        "FR8",
+        "FT9"
+      ],
+      "missing_evidence": "Obtain F2 documentation confirming wet-chemical agent and coverage of both fryers, evidence of any repair, a passing witnessed discharge-interlock retest, and the signed release or closure of F-318 available by the review cutoff."
+    },
+    "exhaust": {
+      "reason": "The hood and duct were cleaned on 2026-10-15. The invoice establishes exhaust cleaning, not F2 control repair.",
+      "evidence_ids": [
+        "FS1"
+      ],
+      "missing_evidence": null
+    },
+    "losses": {
+      "reason": "The carrier records for INS-F24 cover the full three-year interval 2023-11-01 through 2026-10-31. The single listed occurrence, C-118, was dishwasher steam activating a detector, with no ignition or fire loss; reopening was for classification correction. There were zero fire losses.",
+      "evidence_ids": [
+        "FL1",
+        "FA1"
+      ],
+      "missing_evidence": null
+    },
+    "scenarios": [
+      {
+        "cooking": "frying_wok_solid_fuel",
+        "suppression": "current",
+        "exhaust": "current",
+        "losses": "zero"
+      },
+      {
+        "cooking": "frying_wok_solid_fuel",
+        "suppression": "failed",
+        "exhaust": "current",
+        "losses": "zero"
+      }
+    ]
+  },
+  "possible_points": {
+    "cooking": [
+      4
+    ],
+    "suppression": [
+      0,
+      10
+    ],
+    "exhaust": [
+      0
+    ],
+    "losses": [
+      0
+    ]
+  },
+  "possible_totals": [
+    4,
+    14
+  ]
+}

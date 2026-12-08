@@ -1,0 +1,73 @@
+{
+  "premises_id": "D17",
+  "as_of": "2026-11-11",
+  "rubric": "R1",
+  "findings": {
+    "cooking": {
+      "reason": "Active fryer FR-17 and grill GR-17 are in line F1. The fryer is the highest cooking exposure.",
+      "evidence_ids": [
+        "I41",
+        "DI4"
+      ],
+      "missing_evidence": null
+    },
+    "suppression": {
+      "reason": "F1 failed its actuation test on 2026-11-01. Its actuator was replaced and bench-checked on 2026-11-10, but the field acceptance test was only booked. The passing test that day was for separate system P2 and excluded F1. As of the 2026-11-11 cutoff, F1 remains unverified and may be current or failed.",
+      "evidence_ids": [
+        "I41",
+        "DI4",
+        "W21",
+        "DP2"
+      ],
+      "missing_evidence": "Signed F1 field acceptance test certificate S22 showing the result of a post-repair functional test."
+    },
+    "exhaust": {
+      "reason": "The F1 hood and duct were cleaned on 2026-10-12; the next service is due 2027-04-12. This does not establish suppression performance.",
+      "evidence_ids": [
+        "H14"
+      ],
+      "missing_evidence": null
+    },
+    "losses": {
+      "reason": "The pre-transfer and current-carrier runs cover the same insured continuously from 2023-11-01 through 2026-10-31 and report no occurrences for the review period.",
+      "evidence_ids": [
+        "DL7",
+        "L08"
+      ],
+      "missing_evidence": null
+    },
+    "scenarios": [
+      {
+        "cooking": "frying_wok_solid_fuel",
+        "suppression": "current",
+        "exhaust": "current",
+        "losses": "zero"
+      },
+      {
+        "cooking": "frying_wok_solid_fuel",
+        "suppression": "failed",
+        "exhaust": "current",
+        "losses": "zero"
+      }
+    ]
+  },
+  "possible_points": {
+    "cooking": [
+      4
+    ],
+    "suppression": [
+      0,
+      10
+    ],
+    "exhaust": [
+      0
+    ],
+    "losses": [
+      0
+    ]
+  },
+  "possible_totals": [
+    4,
+    14
+  ]
+}

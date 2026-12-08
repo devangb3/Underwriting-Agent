@@ -67,6 +67,7 @@ def run_review(
                 premises_id=site,
                 assessment=assessment,
                 policy=decision.policy,
+                decision=decision.decision,
                 memo=decision.memo,
                 escalation=decision.escalation,
                 failed_stage=stage if decision.escalation is not None else None,

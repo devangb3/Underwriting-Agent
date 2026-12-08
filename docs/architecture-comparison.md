@@ -15,7 +15,7 @@ We benchmarked our running four-agent pipeline against two steelmanned single-ag
 | Metric (6-Case Live Benchmark) | Four-Agent Pipeline | Single Agent (`gpt-6.1-terra`) | Single Agent (`claude-sonnet-5.5`) |
 | --- | --- | --- | --- |
 | **Decision & Policy Rule Accuracy** | **6 / 6 (100%)** | **6 / 6 (100%)** | **6 / 6 (100%)** |
-| **R1 Score / Range Accuracy** | **6 / 6 (100%)** *(Python-calculated)* | **6 / 6 (100%)** *(LLM-calculated)* | **6 / 6 (100%)** *(LLM-calculated)* |
+| **R1 Score / Range Accuracy** | **5 / 6 (83.3%)** *(Python-calculated)* | **6 / 6 (100%)** *(LLM-calculated)* | **6 / 6 (100%)** *(LLM-calculated)* |
 | **Zero Unopened Structured Citations** | **6 / 6 (100%)** *(code-enforced)* | **6 / 6 (100%)** *(prompt-only)* | **6 / 6 (100%)** *(prompt-only)* |
 | **Complete 4-Factor Underwriter Memo** | **6 / 6 (100%)** *(avg 289 words)* | **2 / 6 (33.3%)** *(avg 56 words)* | **6 / 6 (100%)** *(avg 155 words)* |
 | **Average Latency per Case** | `48.24 s` | `22.51 s` | `25.15 s` |
@@ -46,7 +46,7 @@ All six cases were run against the local Streamable HTTP MCP evidence server (`l
 | Case | Expected Outcome | Four-Agent Pipeline | Single Agent (`gpt-6.1-terra`) | Single Agent (`claude-sonnet-5.5`) |
 | --- | --- | --- | --- | --- |
 | **`B12_approve`** | `APPROVE` (`within_cap`, `[0]`) | `40.80 s` · `$0.04865` · `[0]` · Full memo | `24.97 s` · `$0.01699` · `[0]` · Full memo | `26.39 s` · `$0.10755` · `[0]` · Full memo |
-| **`F24_order_refer`** | `REFER` (`identity_or_order`, `14` in range) | `50.89 s` · `$0.04884` · `[4, 14]` · Full memo | `21.84 s` · `$0.01253` · `[14]` · **Omitted `FS1`, `FL1`/`FA1` in memo** | `22.43 s` · `$0.10714` · `[14]` · Full memo |
+| **`F24_order_refer`** | `REFER` (`identity_or_order`, `[14]`) | `50.89 s` · `$0.04884` · `[4, 14]` · **Score mismatch** · Full memo | `21.84 s` · `$0.01253` · `[14]` · **Omitted `FS1`, `FL1`/`FA1` in memo** | `22.43 s` · `$0.10714` · `[14]` · Full memo |
 | **`D17_gap_refer`** | `REFER` (`material_gap`, `[4, 14]`) | `50.56 s` · `$0.06374` · `[4, 14]` · Full memo *(2 eval rounds)* | `24.31 s` · `$0.01120` · `[4, 14]` · **Omitted `H14`, `L08`/`DL7` in memo** | `23.33 s` · `$0.10777` · `[4, 14]` · Full memo |
 | **`D17_followup_approve`** | `APPROVE` (`within_cap`, `[4]`) | `46.52 s` · `$0.04248` · `[4]` · Full memo | `21.61 s` · `$0.01215` · `[4]` · Full memo | `31.75 s` · `$0.12467` · `[4]` · Full memo |
 | **`D17_active_deny`** | `DENY` (`active_failure`, `[14]`) | `49.03 s` · `$0.07411` · `[14]` · Full memo *(2 eval rounds)* | `21.99 s` · `$0.01278` · `[14]` · **Omitted `H14`, `L08`/`DL7` in memo** | `22.55 s` · `$0.08626` · `[14]` · Full memo |
@@ -74,7 +74,7 @@ A single-agent architecture forces one model price across every step of the work
 
 ### 2. Regulatory Auditability & Epistemic Separation of Claims vs. Evidence
 In insurance underwriting (see [NAIC Model Bulletin on AI Systems](https://content.naic.org/article/naic-members-approve-model-bulletin-use-ai-insurers)), carriers must prove that coverage and pricing decisions rest on verified dated records rather than unverified applicant prose:
-- **Epistemic quarantine:** Raw applicant text stops at `Intake` ([`src/agents/intake/agent.py`](../src/agents/intake/agent.py)). On `F24_order_refer`, both single agents scored `F24` as `[14]` because the applicant's raw statement (*"no repair has taken place"*) remained in their scoring context. Our `Risk Scoring` agent—seeing only verified official records ending `2026-11-09` (`FR8`) against a `2026-11-11` cutoff—scored `[4, 14]`, refusing to treat unverified applicant statements or two days of silence as proof of physical state.
+- **F24 scoring correction.** The historical pipeline included an unsupported current-suppression scenario. FI1 documented the failed F2 test, FD2 confirmed that no repair took place, and FR8 confirmed that the order remained open. The correct R1 total was 14. Both single agents returned that score. Run `uv run --locked python -m scripts.grade_benchmark` to reproduce the corrected counts.
 - **Deterministic boundary invariants:** `Investigation` ([`src/agents/enrichment/investigation.py`](../src/agents/enrichment/investigation.py)) enforces `list_premises` identity resolution, locks `premises_id`, `insured_id`, and `as_of` on every MCP call, and rejects unopened citations. `calculate()` ([`src/agents/risk_scoring/rubric.py`](../src/agents/risk_scoring/rubric.py)) computes `Rubric` point sums deterministically in Python—verified live on a custom `R2` rubric (`7/13/5/4`) with simultaneous suppression and exhaust uncertainty yielding `[7, 12, 20, 25]`.
 
 ### 3. Independent Cross-Model Quality Control Caught Framing Errors in 50% of Cases

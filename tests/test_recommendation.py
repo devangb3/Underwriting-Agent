@@ -10,7 +10,13 @@ import pytest
 from src.agents.recommendation.agent import Result, recommendation_agent
 from src.agents.recommendation.policy import Policy, PolicyError, load_policy
 from src.agents.risk_scoring.records import Case, RecordError, RecordStore
-from src.agents.risk_scoring.rubric import Finding, Findings, Scenario, calculate
+from src.agents.risk_scoring.rubric import (
+    Assessment,
+    Finding,
+    Findings,
+    Scenario,
+    calculate,
+)
 from src.models.language_model import Completion
 
 
@@ -359,3 +365,127 @@ def test_recommendation_custom_policy_sends_version_in_payload(bakery):
     _, optimizer, _ = _recommendation_with_custom_policy(bakery)
 
     assert json.loads(optimizer.texts[0])["policy"] == "P2"
+
+
+@pytest.mark.parametrize("draft", ["", "APPROVE", "DENY. Failed controls."])
+def test_evaluator_accept_cannot_release_invalid_bakery_memo(bakery, draft):
+    optimizer = _TextModel(lambda _: _completion("optimizer", draft))
+    evaluator = _TextModel(lambda _: ACCEPT)
+
+    result = recommendation_agent(*bakery, optimizer, evaluator)
+
+    assert result.memo is None
+
+
+@pytest.mark.parametrize(
+    ("draft", "expected"),
+    [
+        ("APPROVE. The repair is complete.", None),
+        (
+            "REFER. Obtain the signed F1 field test S22.",
+            "REFER. Obtain the signed F1 field test S22.",
+        ),
+    ],
+    ids=["unsupported-approval", "supported-referral"],
+)
+def test_evaluator_accept_checks_missing_field_test(draft, expected):
+    case = Case.model_validate_json(Path("examples/risk_scoring/D17.json").read_bytes())
+    assessment = Assessment.model_validate_json(
+        Path("examples/assessments/D17-historical.json").read_bytes()
+    )
+    optimizer = _TextModel(lambda _: _completion("optimizer", draft))
+
+    result = recommendation_agent(
+        case, assessment, optimizer, _TextModel(lambda _: ACCEPT)
+    )
+
+    assert result.memo == expected
+
+
+def test_historical_fryer_range_cannot_be_released_even_with_correct_referral():
+    case = Case.model_validate_json(Path("examples/risk_scoring/F24.json").read_bytes())
+    assessment = Assessment.model_validate_json(
+        Path("examples/assessments/F24-historical.json").read_bytes()
+    )
+    optimizer = _TextModel(
+        lambda _: _completion("optimizer", "REFER. Resolve order F-318.")
+    )
+
+    result = recommendation_agent(
+        case, assessment, optimizer, _TextModel(lambda _: ACCEPT)
+    )
+
+    assert result.memo is None
+
+
+def test_november_four_witnessed_failure_releases_denial():
+    from datetime import date
+
+    from mock_apis import records
+
+    day = date(2026, 11, 4)
+    batches = [
+        records.inspections("D17", day),
+        records.service_records("D17", day),
+        records.loss_runs("D17", "INS-D17", day, date(2023, 11, 1), date(2026, 10, 31)),
+    ]
+    case = Case.model_validate(
+        {
+            "premises_id": "D17",
+            "as_of": day,
+            "evidence": [b.model_dump() for b in batches],
+            "summary": {
+                "findings": "F1 failed witnessed retest.",
+                "evidence_ids": ["DI5"],
+                "open_questions": [],
+            },
+            "missing_documents": ["service-records:W21"],
+        }
+    )
+    assessment = Assessment.model_validate_json(
+        Path("examples/assessments/D17-nov4.json").read_bytes()
+    )
+    optimizer = _TextModel(
+        lambda _: _completion(
+            "optimizer", "DENY. DI5 verifies the failed F1 retest on the active line."
+        )
+    )
+
+    result = recommendation_agent(
+        case, assessment, optimizer, _TextModel(lambda _: ACCEPT)
+    )
+
+    assert result.decision == "DENY"
+
+
+@pytest.mark.parametrize(
+    ("label", "expected"),
+    [("DENY", None), ("REFER", "REFER")],
+    ids=["deny-blocked", "refer-released"],
+)
+def test_open_order_takes_precedence_over_failed_test(label, expected):
+    case = Case.model_validate_json(Path("examples/risk_scoring/F24.json").read_bytes())
+    historical = Assessment.model_validate_json(
+        Path("examples/assessments/F24-historical.json").read_bytes()
+    )
+    findings = historical.findings
+    findings.suppression = Finding(
+        reason="FI1 failed; FD2 confirms no repair.",
+        evidence_ids=["FI1", "FD2"],
+        missing_evidence=None,
+    )
+    findings.scenarios = [s for s in findings.scenarios if s.suppression == "failed"]
+    assessment = calculate(
+        case.premises_id, case.as_of, findings, set(RecordStore(case).records)
+    )
+    optimizer = _TextModel(
+        lambda _: _completion(
+            "optimizer", f"{label}. Obtain a witnessed retest and closure of F-318."
+        )
+    )
+
+    result = recommendation_agent(
+        case, assessment, optimizer, _TextModel(lambda _: ACCEPT)
+    )
+
+    assert result.decision == expected

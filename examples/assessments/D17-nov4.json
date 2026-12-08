@@ -1,0 +1,65 @@
+{
+  "premises_id": "D17",
+  "as_of": "2026-11-04",
+  "rubric": "R1",
+  "findings": {
+    "cooking": {
+      "reason": "The active FR-17 fryer establishes the highest exposure: frying. The GR-17 grill is also active; both appliances are in zone F1.",
+      "evidence_ids": [
+        "DI5",
+        "DI4"
+      ],
+      "missing_evidence": null
+    },
+    "suppression": {
+      "reason": "Failed: F1 failed actuation on November 1 and again in a witnessed retest on November 4. At the review cutoff, W21 was scheduled only and no repair or return to service had occurred. P2 is a separate circuit; the absence of an open official order does not establish that F1 worked. A completed F1 repair record and passing witnessed functional test would be needed to establish a subsequent return to service.",
+      "evidence_ids": [
+        "I41",
+        "DI5",
+        "DI4",
+        "DZ8"
+      ],
+      "missing_evidence": null
+    },
+    "exhaust": {
+      "reason": "Current: F1's hood and duct were cleaned October 12, 2026, with the next service due April 12, 2027. This cleaning does not establish suppression repair.",
+      "evidence_ids": [
+        "H14"
+      ],
+      "missing_evidence": null
+    },
+    "losses": {
+      "reason": "Zero reported occurrences for INS-D17. The Harbor and Example Mutual runs cover the three completed years from November 1, 2023 through October 31, 2026 without a gap; the Harbor run identifies the D17 premises.",
+      "evidence_ids": [
+        "DL7",
+        "L08"
+      ],
+      "missing_evidence": null
+    },
+    "scenarios": [
+      {
+        "cooking": "frying_wok_solid_fuel",
+        "suppression": "failed",
+        "exhaust": "current",
+        "losses": "zero"
+      }
+    ]
+  },
+  "possible_points": {
+    "cooking": [
+      4
+    ],
+    "suppression": [
+      10
+    ],
+    "exhaust": [
+      0
+    ],
+    "losses": [
+      0
+    ]
+  },
+  "possible_totals": [
+    14
+  ]
+}

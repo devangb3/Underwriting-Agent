@@ -12,6 +12,7 @@ from src.agents.enrichment.sources import (
 )
 from src.models.domain import Application
 from src.models.evidence_gateway import EvidenceGateway, ToolArgumentError
+from src.models.loss_history import coverage_gap
 from src.models.tool_chat import ToolCall
 
 
@@ -89,6 +90,19 @@ class Investigation:
             self.missing or len(self.searched) < len(SOURCES) or not ids
         ) and not summary.open_questions:
             raise ValueError("Identify outstanding evidence gaps in open_questions.")
+        if "loss-runs" in self.searched:
+            gap = coverage_gap(
+                self.cutoff,
+                (
+                    row
+                    for batch in self.evidence
+                    if batch.provider == "loss-runs"
+                    for row in batch.records
+                    if row["id"] in citations
+                ),
+            )
+            if gap:
+                raise ValueError(f"{gap} Open and cite the missing carrier intervals.")
         return Report(
             premises_id=self.site.id,
             as_of=self.cutoff,

@@ -49,7 +49,7 @@
   <line x1="48" y1="184" x2="356" y2="184" class="divider"/>
 
   <text x="48" y="201" class="m-lbl">Decision, Rule &amp; Score Match</text>
-  <text x="356" y="201" text-anchor="end" class="m-val good">6 / 6 (100%)</text>
+  <text x="356" y="201" text-anchor="end" class="m-val warn">5 / 6 (83.3%)</text>
   <line x1="48" y1="208" x2="356" y2="208" class="divider"/>
 
   <text x="48" y="225" class="m-lbl">Complete 4-Factor Memo</text>

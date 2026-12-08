@@ -537,3 +537,33 @@ def test_score_risk_custom_rubric_sends_rubric_version_in_request():
     payload = json.loads(str(model.requests[0][1]["content"]))
 
     assert payload["rubric"] == "R2"
+
+
+def test_failed_fryer_without_repair_rejects_current_scenario():
+    site, exposure, cooking, suppression, exhaust, losses, _, reason, _ = (
+        SCORING_CASE_DATA[1]
+    )
+
+    with pytest.raises(ScoringError):
+        _score_risk_with_saved_packet(
+            site,
+            exposure,
+            cooking,
+            suppression,
+            exhaust,
+            losses,
+            ["current", "failed"],
+            reason,
+        )
+
+
+def test_bakery_predecessor_gap_cannot_score_zero_losses():
+    from src.agents.risk_scoring.evidence_rules import check_findings
+    from src.agents.risk_scoring.rubric import AssessmentError
+
+    case = _packet("B12")
+    findings = _score_risk_with_saved_packet(*SCORING_CASE_DATA[0][:-1]).findings
+    findings.losses.evidence_ids = ["BL1"]
+
+    with pytest.raises(AssessmentError, match="2023-11-01"):
+        check_findings(case, findings)
