@@ -20,8 +20,8 @@ from src.observability import model_span
 from src.providers.structured_output import schema_instruction, strip_json_fence
 
 DEFAULT_BASE_URL = "http://127.0.0.1:11434"
-DEFAULT_MODEL = "llama3.1:8b"
-DEFAULT_TIMEOUT = 120.0
+DEFAULT_MODEL = "gemma4:26b"
+DEFAULT_TIMEOUT = 600.0
 
 
 class OllamaError(ModelError):

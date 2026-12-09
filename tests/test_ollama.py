@@ -52,7 +52,7 @@ class _FakeOllamaTransport:
 
 def _tool_call_response() -> dict[str, object]:
     return {
-        "model": "llama3.1:8b",
+        "model": "gemma4:26b",
         "done": True,
         "message": {
             "role": "assistant",
@@ -74,7 +74,7 @@ def _tool_call_response() -> dict[str, object]:
 
 def _final_response(content: str = '{"status":"ok"}') -> dict[str, object]:
     return {
-        "model": "llama3.1:8b",
+        "model": "gemma4:26b",
         "done": True,
         "message": {"role": "assistant", "content": content},
         "prompt_eval_count": 90,
@@ -235,7 +235,7 @@ def test_ollama_tool_turn_propagates_transport_error() -> None:
 
 def test_ollama_tool_turn_rejects_incomplete_response() -> None:
     incomplete = {
-        "model": "llama3.1:8b",
+        "model": "gemma4:26b",
         "done": False,
         "message": {"role": "assistant", "content": '{"status":'},
     }
