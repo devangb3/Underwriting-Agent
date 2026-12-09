@@ -18,6 +18,7 @@ from src.agents.risk_scoring.rubric import (
     calculate,
 )
 from src.models.language_model import Completion
+from src.providers.s3_results import ResultStoreError
 
 
 def _completion(name, body):
@@ -265,11 +266,76 @@ def _saved_case_scoring_cli(bakery, monkeypatch, tmp_path):
     monkeypatch.setattr("src.agents.risk_scoring.agent.score_risk", score)
     monkeypatch.setattr("src.observability.configure_tracing", Mock())
     monkeypatch.setenv("OPENROUTER_API_KEY", "fixture")
+    monkeypatch.delenv("RESULTS_BUCKET", raising=False)
     monkeypatch.setattr(sys, "argv", ["score", str(packet)])
 
     runpy.run_module("src.agents.risk_scoring.__main__", run_name="__main__")
 
     return score, case, assessment
+
+
+class _FakeAssessmentStore:
+    def __init__(self, *, error: ResultStoreError | None = None) -> None:
+        self.saved: list[Assessment] = []
+        self._error = error
+
+    def save(self, assessment: Assessment) -> str:
+        if self._error is not None:
+            raise self._error
+        self.saved.append(assessment)
+        return "s3://assessments/risk-scoring/B12/2026-11-11/run.json"
+
+
+def _scoring_cli_with_store(bakery, monkeypatch, tmp_path, store):
+    case, assessment = bakery
+    packet = tmp_path / "packet.json"
+    packet.write_text(case.model_dump_json())
+    monkeypatch.setattr(
+        "src.agents.risk_scoring.agent.score_risk", Mock(return_value=assessment)
+    )
+    monkeypatch.setattr("src.observability.configure_tracing", Mock())
+    monkeypatch.setattr(
+        "src.providers.s3_results.results_store_from_env", lambda: store
+    )
+    monkeypatch.setenv("OPENROUTER_API_KEY", "fixture")
+    monkeypatch.setattr(sys, "argv", ["score", str(packet)])
+
+    runpy.run_module("src.agents.risk_scoring.__main__", run_name="__main__")
+
+    return assessment
+
+
+def test_saved_case_scoring_cli_with_results_bucket_saves_assessment(
+    bakery, monkeypatch, tmp_path
+):
+    store = _FakeAssessmentStore()
+
+    assessment = _scoring_cli_with_store(bakery, monkeypatch, tmp_path, store)
+
+    assert store.saved == [assessment]
+
+
+def test_saved_case_scoring_cli_with_results_bucket_reports_object_uri(
+    bakery, monkeypatch, tmp_path, capsys
+):
+    store = _FakeAssessmentStore()
+
+    _scoring_cli_with_store(bakery, monkeypatch, tmp_path, store)
+
+    assert "s3://assessments/risk-scoring/B12/2026-11-11/run.json" in (
+        capsys.readouterr().err
+    )
+
+
+def test_saved_case_scoring_cli_store_failure_exits_with_status_one(
+    bakery, monkeypatch, tmp_path
+):
+    store = _FakeAssessmentStore(error=ResultStoreError("AccessDenied"))
+
+    with pytest.raises(SystemExit) as exit_info:
+        _scoring_cli_with_store(bakery, monkeypatch, tmp_path, store)
+
+    assert exit_info.value.code == 1
 
 
 def test_saved_case_scoring_cli_passes_saved_packet(bakery, monkeypatch, tmp_path):

@@ -1,6 +1,7 @@
 """Score one saved case packet."""
 
 import argparse
+import sys
 from pathlib import Path
 
 from src.agents.risk_scoring.agent import score_risk
@@ -9,6 +10,7 @@ from src.agents.risk_scoring.rubric import DEFAULT_RUBRIC, RubricError, get_rubr
 from src.models.language_model import ModelError
 from src.observability import configure_tracing
 from src.providers.factory import create_tool_model
+from src.providers.s3_results import ResultStoreError, results_store_from_env
 from src.views.cli_limits import parse_with_limits
 
 if __name__ == "__main__":
@@ -25,7 +27,15 @@ if __name__ == "__main__":
         try:
             rubric = get_rubric(args.rubric)
             model = create_tool_model(args.provider)
-        except (RubricError, ModelError) as error:
+            store = results_store_from_env()
+        except (RubricError, ModelError, ResultStoreError) as error:
             parser.exit(2, f"{error}\n")
         case = Case.model_validate_json(args.packet.read_bytes())
-        print(score_risk(case, model, rubric=rubric).model_dump_json(indent=2))
+        assessment = score_risk(case, model, rubric=rubric)
+        print(assessment.model_dump_json(indent=2))
+        if store is not None:
+            try:
+                uri = store.save(assessment)
+            except ResultStoreError as error:
+                parser.exit(1, f"{error}\n")
+            print(f"Saved assessment to {uri}", file=sys.stderr)

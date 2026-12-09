@@ -39,14 +39,24 @@ Rather than reusing a broad default role or personal credentials, two dedicated 
           "bedrock:InferenceProfileArn": "arn:aws:bedrock:us-east-1:104005345381:inference-profile/us.openai.gpt-6.2-sol"
         }
       }
+    },
+    {
+      "Sid": "WriteAssessments",
+      "Effect": "Allow",
+      "Action": "s3:PutObject",
+      "Resource": "arn:aws:s3:::cohort2-team-devang-underwriting-assessments/risk-scoring/*"
     }
   ]
 }
 ```
 
+The `WriteAssessments` statement was added for assessment storage (see [Section 9](#9-persisting-assessments-to-amazon-s3)).
+
 ![Task Role Summary](screenshots/2.png)
 
-![Task Role Inline Policy JSON](screenshots/1b.png)
+![Task Role Inline Policy JSON — Bedrock statements](screenshots/1b.png)
+
+![Task Role Inline Policy JSON — WriteAssessments S3 statement](screenshots/1c-task-role-s3-statement.png)
 
 ### 1b. Task Execution Role — `cohort2-team_devang-underwriting-exec-role`
 - **ARN:** `arn:aws:iam::104005345381:role/cohort2-team_devang-underwriting-exec-role`
@@ -136,10 +146,10 @@ Rather than reusing a broad default role or personal credentials, two dedicated 
 - **Private Route Table (`rtb-04687815bfb025843`):**
   - Local VPC CIDR → `local`
   - `0.0.0.0/0` → `nat-0352209869ee5de1c` (`cohort2-team_devang-underwriting-nat-public1-us-east-1a`, outbound-only HTTPS)
-  - S3 Gateway Endpoint: `vpce-067a57d9597c5db3c` (`cohort2-team_devang-underwriting-vpce-s3`, `com.amazonaws.us-east-1.s3`)
+  - S3 Gateway Endpoint: `vpce-067a57d9597c5db3c` (`cohort2-team_devang-underwriting-vpce-s3`, `com.amazonaws.us-east-1.s3`). It carries ECR image layer downloads and the assessment uploads from Section 9.
 - **Security Group:** `sg-0ca5dc4889ea18490` (`cohort2-team_devang-underwriting-scoring-sg`)
   - **Inbound Rules:** **None** (`0` rules — batch scoring task never accepts incoming connections)
-  - **Outbound Rules:** **TCP `443` (HTTPS) to `0.0.0.0/0` only** (`sgr-0f54dad74433a7ccb`; default allow-all egress rule revoked so only TLS traffic to ECR, CloudWatch Logs, and Amazon Bedrock is permitted)
+  - **Outbound Rules:** **TCP `443` (HTTPS) to `0.0.0.0/0` only** (`sgr-0f54dad74433a7ccb`; default allow-all egress rule revoked so only TLS traffic to ECR, CloudWatch Logs, Amazon Bedrock, and Amazon S3 is permitted)
 
 ![VPC Resource Map — Dedicated VPC, Subnets, Route Tables, IGW, NAT Gateway, and S3 Endpoint](screenshots/6a-vpc-resource-map.png)
 
@@ -227,7 +237,8 @@ PROVIDERS: Mapping[str, Callable[[], ToolModel]] = {
    - The container process only receives temporary credentials for `cohort2-team_devang-underwriting-scoring-task` via the ECS task metadata endpoint—no static AWS access keys are baked into the image or passed via environment variables.
    - Even if the Python application were compromised, it cannot pull/push ECR images, modify CloudWatch logs, or read other AWS services.
 2. **Task Role (`cohort2-team_devang-underwriting-scoring-task`):**
-   - Grants **only** `bedrock:InvokeModel`—no `bedrock:*`, no streaming/training/management actions, and no S3/DynamoDB/IAM access.
+   - Grants **only** `bedrock:InvokeModel` and `s3:PutObject`. There is no `bedrock:*`, no streaming, training, or management actions, and no DynamoDB or IAM access.
+   - S3 access is write-only and limited to one prefix: `arn:aws:s3:::cohort2-team-devang-underwriting-assessments/risk-scoring/*`. The task cannot read, list, or delete objects, or write anywhere outside that prefix. Each run writes a new, timestamped key.
    - Scoped to a single cross-region inference profile ARN (`arn:aws:bedrock:us-east-1:104005345381:inference-profile/us.openai.gpt-6.2-sol`).
    - Underlying foundation model ARNs are restricted to `openai.gpt-6.2-sol` in the three US routing regions (`us-east-1`, `us-east-2`, `us-west-2`) and gated by `"Condition": {"ArnEquals": {"bedrock:InferenceProfileArn": "..."}}`, preventing direct un-profiled model calls.
 3. **Execution Role (`cohort2-team_devang-underwriting-exec-role`):**
@@ -237,7 +248,7 @@ PROVIDERS: Mapping[str, Callable[[], ToolModel]] = {
 
 ### 7.2 Networking Decisions & Reasoning
 - **Why a Dedicated VPC (`vpc-03f82d57d4364a244`) & Private Subnet (`subnet-0635452cbea4a3d17`) with `Public IP: DISABLED`:** Rather than piggybacking on another team's VPC in the shared lab account, a dedicated VPC (`cohort2-team_devang-underwriting-vpc`) isolates network boundaries cleanly. Because the risk-scoring agent is a one-shot batch worker that never serves inbound HTTP requests, placing the Fargate task in private subnet `cohort2-team_devang-underwriting-subnet-private1-us-east-1a` (`10.0.128.0/20`) with no public IP (`10.0.130.102` private only) removes all direct internet ingress surface.
-- **Why NAT Gateway (`nat-0352209869ee5de1c`) + S3 Gateway Endpoint (`vpce-067a57d9597c5db3c`):** Even with zero inbound traffic, the Fargate task must initiate outbound HTTPS (`TCP 443`) connections to Amazon ECR (image auth/pull), CloudWatch Logs, and Amazon Bedrock (`us.openai.gpt-6.2-sol`). Routing the private subnet (`rtb-04687815bfb025843`) through a NAT Gateway in the public subnet provides one-way outbound connectivity while blocking unsolicited internet ingress; the free S3 Gateway endpoint keeps ECR layer downloads on the AWS backbone. *(In a stricter production enterprise VPC, replacing the NAT Gateway with four AWS PrivateLink Interface Endpoints for `ecr.api`, `ecr.dkr`, `logs`, and `bedrock-runtime` eliminates internet egress altogether.)*
+- **Why NAT Gateway (`nat-0352209869ee5de1c`) + S3 Gateway Endpoint (`vpce-067a57d9597c5db3c`):** Even with zero inbound traffic, the Fargate task must initiate outbound HTTPS (`TCP 443`) connections to Amazon ECR (image auth/pull), CloudWatch Logs, and Amazon Bedrock (`us.openai.gpt-6.2-sol`). Routing the private subnet (`rtb-04687815bfb025843`) through a NAT Gateway in the public subnet provides one-way outbound connectivity while blocking unsolicited internet ingress; the free S3 Gateway endpoint keeps ECR layer downloads and the assessment uploads (Section 9) on the AWS backbone, so neither is billed as NAT data processing. *(In a stricter production enterprise VPC, replacing the NAT Gateway with four AWS PrivateLink Interface Endpoints for `ecr.api`, `ecr.dkr`, `logs`, and `bedrock-runtime` eliminates internet egress altogether.)*
 - **Why Zero Inbound / TCP 443-Only Outbound Security Group (`sg-0ca5dc4889ea18490`):** AWS Security Groups are stateful, so return traffic for outbound TLS requests is automatically permitted without any inbound rules. Leaving inbound rules empty enforces default-deny ingress, and replacing the default allow-all egress rule with TCP `443` only prevents accidental plaintext or lateral non-HTTPS traffic.
 
 ### 7.3 Architectural Changes Between AWS and Simulated On-Prem (Air-Gapped Considerations)
@@ -253,6 +264,7 @@ The application code is the same in both deployments. The two differ in where th
 | Compute | Fargate, 0.5 vCPU / 1 GB, no GPU. Model compute is AWS's problem. | Local Apple M5 GPU with 24 GB unified memory. The team must size, own, and patch it. |
 | Packaging and delivery | Docker image built from `python:3.12-slim` and pushed to ECR | Source checkout plus `uv sync --locked`, and model weights from `ollama pull` |
 | Logs and traces | CloudWatch Logs through the execution role | Terminal output. Tracing goes to a local Phoenix collector (`127.0.0.1:6006`) or is disabled. |
+| Assessment storage | JSON object in a private, SSE-S3-encrypted S3 bucket, written by the task role (`RESULTS_BUCKET` set) | Printed to stdout only (`RESULTS_BUCKET` unset). A real deployment would write to on-prem object storage or a database. |
 | Provider selection | `MODEL_PROVIDER=bedrock` (image default) | `--provider ollama` / `MODEL_PROVIDER=ollama` |
 
 **What would break in a real air-gapped environment.** The laptop is not air-gapped: it pulled the model, the Python packages, and Ollama itself from the internet. Inside a true air gap, every step that reached the internet needs an offline substitute:
@@ -296,3 +308,53 @@ The application code is the same in both deployments. The two differ in where th
   - Costs scale with volume, with no idle model capacity.
   - Access is enforced and auditable through IAM, with logs in CloudWatch.
   - The least-privilege roles and the private, ingress-free networking documented above already meet a standard commercial security bar.
+
+---
+
+## 9. Persisting Assessments to Amazon S3
+
+The first deployment wrote each assessment only to CloudWatch Logs, which are hard to query and eventually expire. The task now also saves every assessment as a JSON object in S3. The scoring logic is unchanged.
+
+**Code change.**
+- `src/providers/s3_results.py` adds `S3AssessmentStore`, which uploads the `Assessment` with `PutObject` (`ContentType: application/json`) and returns its `s3://` URI.
+- The upload is opt-in. It runs only when `RESULTS_BUCKET` is set, so local and on-prem (Ollama) runs behave exactly as before.
+- Object keys follow `<prefix>/<premises_id>/<as_of>/<UTC timestamp>.json`, with the prefix defaulting to `risk-scoring`. A re-run never overwrites an earlier assessment.
+- The JSON is still printed to stdout. The URI goes to stderr. A failed upload exits with status 1, so ECS reports the task as failed instead of silently losing the result.
+- Unit tests use a fake `put_object` client and cover the bucket, key, body, content type, configuration, and upload-error paths. The design is recorded in `docs/assessment-storage.md`.
+
+**Bucket: `cohort2-team-devang-underwriting-assessments` (`us-east-1`).**
+- S3 bucket names cannot contain underscores, so the team prefix uses `team-devang` instead of `team_devang`.
+- Block all public access is on, ACLs are disabled, and default encryption is SSE-S3. With SSE-S3, the task role needs no KMS permissions.
+- The only new IAM permission is the `WriteAssessments` statement in Section 1a.
+- No networking change was needed. Uploads leave the private subnet through the existing S3 Gateway Endpoint (`vpce-067a57d9597c5db3c`) on TCP 443, which the security group already allows.
+
+![S3 bucket — Block all public access On](screenshots/9a-s3-block-public-access.png)
+
+![S3 bucket — Default encryption SSE-S3](screenshots/9b-s3-default-encryption.png)
+
+**Image and task definition.**
+- New image: `104005345381.dkr.ecr.us-east-1.amazonaws.com/cohort2-team_devang-underwriting-scoring:risk-scoring-20261209-204636` (`sha256:52c5255736f95941b3c42d896b05c12fe486d0ae725de8b4f27505513e9737c1`). It was built from the same `Dockerfile.risk-scoring`. Only the changed application layers were pushed.
+- Task definition `cohort2-team_devang-underwriting-scoring:2` uses the new image and adds the environment variable `RESULTS_BUCKET=cohort2-team-devang-underwriting-assessments`. The task role, execution role, size (`0.5 vCPU`, `1 GB`), and logging are unchanged from revision 1.
+
+![Terminal output of ECR login, docker build, and docker push for the new image](screenshots/9c-ecr-push-s3-image.png)
+
+![Task definition revision 2 — same task and execution roles](screenshots/9d-taskdef-rev2.png)
+
+**Run and verification (`B12.json`).**
+- **Task ID:** `4061a6af13614428a0ea23de18740a42` (revision `:2`). Same private subnet, security group, and no public IP as Section 3.
+- **Runtime:** Image pull 4 s, container execution 20 s, container exit code `0`.
+- **Logs:** `Saved assessment to s3://cohort2-team-devang-underwriting-assessments/risk-scoring/B12/2026-11-11/20261209T205355Z.json`, followed by the assessment with `possible_totals: [0]`.
+- **S3 object:** `risk-scoring/B12/2026-11-11/20261209T205355Z.json`, 2,405 bytes, `application/json`, encrypted with SSE-S3 (`AES256`).
+- **Result:** All four factor categories match the Section 3 run: `oven_reheat`, `current`, `current`, `zero`. `possible_totals` is `[0]`.
+
+![ECS task on revision 2 — Stopped after a 20 s run](screenshots/9e-task-rev2-overview.png)
+
+![Task logs — Saved assessment to S3 URI](screenshots/9f-task-rev2-logs-saved.png)
+
+![Task logs — possible_totals: [0]](screenshots/9g-task-rev2-logs-totals.png)
+
+![S3 object listing under risk-scoring/B12/2026-11-11/](screenshots/9h-s3-object-list.png)
+
+![Stored assessment JSON opened from S3](screenshots/9i-s3-object-content.png)
+
+**Cost.** S3 adds almost nothing at this volume. Each run is one `PutObject` request (about $0.005 per 1,000 requests) and about 2.4 KB of S3 Standard storage (about $0.023 per GB-month). The gateway endpoint is free and keeps the upload off the NAT Gateway's per-GB charge.
