@@ -1,6 +1,7 @@
 """Unit tests for the local Ollama ToolModel adapter."""
 
 import json
+from importlib.resources import files
 
 import pytest
 
@@ -151,6 +152,30 @@ def test_ollama_tool_turn_posts_to_chat_endpoint_with_stream_false() -> None:
         "qwen2.5:7b",
         False,
     )
+
+
+def test_ollama_tool_turn_without_system_prepends_final_response_prompt() -> None:
+    transport = _FakeOllamaTransport(_final_response())
+    adapter = Ollama(transport=transport)
+    user_message: Message = {"role": "user", "content": "Start"}
+
+    adapter.tool_turn([user_message], [], SAMPLE_SCHEMA, "risk_findings")
+
+    template = (
+        files("src.agents.risk_scoring")
+        .joinpath("prompts", "final_response.txt")
+        .read_text(encoding="utf-8")
+    )
+    assert transport.calls[0][1]["messages"] == [
+        {
+            "role": "system",
+            "content": template.strip().format(
+                schema_name="risk_findings",
+                schema_json=json.dumps(SAMPLE_SCHEMA, separators=(",", ":")),
+            ),
+        },
+        user_message,
+    ]
 
 
 def test_ollama_tool_turn_converts_assistant_tool_call_arguments_to_dict() -> None:

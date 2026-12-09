@@ -2,6 +2,7 @@
 
 import json
 from collections.abc import Mapping
+from importlib.resources import files
 
 import pytest
 from botocore.exceptions import ClientError
@@ -170,6 +171,32 @@ def test_bedrock_tool_turn_sends_model_id_and_tool_config() -> None:
         ],
         "toolChoice": {"auto": {}},
     }
+
+
+def test_bedrock_tool_turn_appends_rendered_final_response_prompt() -> None:
+    client = _FakeConverseClient(_final_text_response())
+    adapter = Bedrock(client=client)
+    messages: list[Message] = [
+        {"role": "system", "content": "Assess risk."},
+        {"role": "user", "content": "Start"},
+    ]
+
+    adapter.tool_turn(messages, [], SAMPLE_SCHEMA, "risk_findings")
+
+    template = (
+        files("src.agents.risk_scoring")
+        .joinpath("prompts", "final_response.txt")
+        .read_text(encoding="utf-8")
+    )
+    assert client.requests[0]["system"] == [
+        {"text": "Assess risk."},
+        {
+            "text": template.strip().format(
+                schema_name="risk_findings",
+                schema_json=json.dumps(SAMPLE_SCHEMA, separators=(",", ":")),
+            )
+        },
+    ]
 
 
 def test_bedrock_tool_turn_merges_consecutive_tool_results_into_one_user_message() -> (
