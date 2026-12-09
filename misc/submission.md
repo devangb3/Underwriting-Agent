@@ -151,13 +151,72 @@ Rather than reusing a broad default role or personal credentials, two dedicated 
 
 ## 5. Simulated On-Prem Setup (Ollama & Modified Agent Code)
 
-> **TODO (Part 2):** Add Ollama model pull/list screenshot and code/config showing `src/providers/ollama.py` + `MODEL_PROVIDER=ollama` calling `http://127.0.0.1:11434`.
+- **Host ("on-prem" boundary):** Apple M5 laptop, 24 GB unified memory, Ollama `0.40.18` using the `mlx` runner (`100% GPU`).
+- **Model:** `gemma4:26b` (open weights, `16 GB`, ID `48eb98ec778c`).
+- **Bind address:** The Ollama server listens on loopback only (`127.0.0.1:11434`), so prompts and case evidence never leave the machine.
+- **Smaller models tried first:**
+  - `llama3.2:latest` (3.2B) and `qwen3:4b` (4.0B) both failed `Findings` schema validation on `B12.json`, including after the agent's validation retry.
+  - Llama invented a `{"findings": [...]}` wrapper. Qwen wrapped its JSON in Markdown prose.
+  - `gemma4:26b` was the smallest local model that produced a valid assessment.
+
+**How the agent code was changed to call the local model.** The agent loop, scoring prompt, R1 rubric, and evidence checks are identical in both deployments. Only the `ToolModel` implementation behind them changes:
+
+| Piece | File | Role |
+|---|---|---|
+| Provider registry | `src/providers/factory.py` | `"ollama": Ollama.from_env` sits next to `"bedrock": Bedrock.from_env`. `--provider ollama` or `MODEL_PROVIDER=ollama` selects it. |
+| Local adapter | `src/providers/ollama.py` | Sends `POST {OLLAMA_BASE_URL}/api/chat` with `stream: false` and the `get_records` tool. It translates Ollama tool calls and token counts into the shared `ToolTurn` type. |
+| Configuration | env vars | `OLLAMA_MODEL` (default `gemma4:26b`), `OLLAMA_BASE_URL` (default `http://127.0.0.1:11434`), `OLLAMA_TIMEOUT` (default `600` s). No credentials. |
+
+```python
+# src/providers/ollama.py
+DEFAULT_BASE_URL = "http://127.0.0.1:11434"
+DEFAULT_MODEL = "gemma4:26b"
+DEFAULT_TIMEOUT = 600.0
+
+# src/providers/factory.py
+PROVIDERS: Mapping[str, Callable[[], ToolModel]] = {
+    "bedrock": Bedrock.from_env,
+    "ollama": Ollama.from_env,
+    "openrouter": OpenRouter.from_env,
+}
+```
+
+![Ollama models pulled locally](screenshots/8a-ollama-list.png)
+
+![Ollama adapter pointing at the local loopback endpoint and gemma4:26b](screenshots/8b-ollama-adapter-config.png)
+
+![Ollama adapter tool_turn posting the chat request to {base_url}/api/chat](screenshots/8c-ollama-chat-call.png)
+
+![Provider registry selecting the Ollama adapter for --provider ollama](screenshots/8d-provider-registry.png)
 
 ---
 
 ## 6. Confirmation of Simulated On-Prem Deployment (`B12.json`)
 
-> **TODO (Part 2):** Run `examples/risk_scoring/B12.json` against local Ollama and add terminal output screenshot + output quality notes.
+- **Command:** `DISABLE_TRACING=1 uv run --locked python -m src.agents.risk_scoring --provider ollama examples/risk_scoring/B12.json`
+- **Model loaded at run time:** `ollama ps` shows `gemma4:26b` on `100% GPU` via the `mlx` runner. The run made no AWS or other external API calls.
+- **Result:** It passed schema and evidence validation, and its final score matches the AWS run. Two more timed runs produced identical scenarios and totals.
+- **Latency:** 91–109 s end to end, with the model already warm. The AWS container ran in 20 s.
+  - Per-turn breakdown of one run (90.3 s total): the model spent 12.8 s deciding to call `get_records`, then 77.5 s writing the final assessment.
+  - That run used 3,775 prompt tokens and 3,110 completion tokens across the two turns.
+
+| Field | AWS (Bedrock `us.openai.gpt-6.2-sol`) | On-prem (Ollama `gemma4:26b`) |
+|---|---|---|
+| `premises_id` / `as_of` / `rubric` | `B12` / `2026-11-11` / `R1` | `B12` / `2026-11-11` / `R1` |
+| `cooking` | `oven_reheat`, 0 pts (`BI0, BA2, BP4, BO8, BI1`) | `oven_reheat`, 0 pts (`BA2, BI1`) |
+| `suppression` | `current`, 0 pts | `current`, 0 pts (`BS1, BT2`) |
+| `exhaust` | `current`, 0 pts | `current`, 0 pts (`BH1`) |
+| `losses` | `zero`, 0 pts | `zero`, 0 pts (`BL0, BL1`) |
+| `possible_totals` | `[0]` | `[0]` |
+
+**Differences in output quality:**
+- **Same decisions.** Both models picked the same category for every factor and arrived at the same R1 total. Gemma also correctly ignored Suite A's fryer and scored Suite B's electric deck ovens.
+- **Thinner grounding.** Gemma cited 2 records for the cooking finding, while Bedrock cited 5 and cross-checked the inspection, appliance schedule, permit, and occupancy records. Gemma's suppression reason rests on the ovens' thermal-cutoff test. That is valid for an oven-only kitchen but shallower than Bedrock's reasoning.
+- **Schema reliability depends on model size.** The 3–4B open-weight models could not follow the structured output contract at all. A 26B model was the practical minimum for this agent.
+
+![On-prem risk scoring output for B12 (possible_totals: [0])](screenshots/7.png)
+
+![ollama ps — gemma4:26b loaded on the local GPU for the run](screenshots/7a.png)
 
 ---
 
@@ -183,10 +242,57 @@ Rather than reusing a broad default role or personal credentials, two dedicated 
 
 ### 7.3 Architectural Changes Between AWS and Simulated On-Prem (Air-Gapped Considerations)
 
-> **TODO (Part 2 → finalize after Ollama run):** Detail how `ModelProvider` swaps from `BedrockProvider` (IAM task role + AWS Bedrock HTTPS endpoint) to `OllamaProvider` (local loopback `127.0.0.1:11434`, zero external API calls), and what breaks in a true air-gapped environment (no public image registries, no PyPI/`uv` downloads, no managed Bedrock/CloudWatch/IAM endpoints, local model weight distribution & GPU sizing).
+The application code is the same in both deployments. The two differ in where the model runs and in everything around it:
+
+| Concern | AWS deployment | Simulated on-prem deployment |
+|---|---|---|
+| Model endpoint | Amazon Bedrock `us.openai.gpt-6.2-sol` over HTTPS through a cross-region inference profile | Ollama `gemma4:26b` at `http://127.0.0.1:11434/api/chat` |
+| Where case data goes | Leaves the VPC through the NAT Gateway to Bedrock. The `us.` profile may route it to `us-east-1`, `us-east-2`, or `us-west-2`. | Never leaves the host. The loopback bind means it is unreachable even from the LAN. |
+| Identity and access | Temporary credentials from the IAM task role, scoped to one inference profile | None. Being on the host is the access control, which makes OS accounts and disk encryption the real controls. |
+| Network controls | Private subnet, no public IP, zero inbound rules, TCP 443 egress only | The loopback bind replaces the security group. No egress is required at inference time. |
+| Compute | Fargate, 0.5 vCPU / 1 GB, no GPU. Model compute is AWS's problem. | Local Apple M5 GPU with 24 GB unified memory. The team must size, own, and patch it. |
+| Packaging and delivery | Docker image built from `python:3.12-slim` and pushed to ECR | Source checkout plus `uv sync --locked`, and model weights from `ollama pull` |
+| Logs and traces | CloudWatch Logs through the execution role | Terminal output. Tracing goes to a local Phoenix collector (`127.0.0.1:6006`) or is disabled. |
+| Provider selection | `MODEL_PROVIDER=bedrock` (image default) | `--provider ollama` / `MODEL_PROVIDER=ollama` |
+
+**What would break in a real air-gapped environment.** The laptop is not air-gapped: it pulled the model, the Python packages, and Ollama itself from the internet. Inside a true air gap, every step that reached the internet needs an offline substitute:
+
+1. **Container base images and registries.** `python:3.12-slim` and ECR are unreachable. Use an internal registry such as Harbor or Artifactory, seeded with scanned, signed images.
+2. **Python dependencies.** `uv sync` cannot reach PyPI. Use a mirrored package index or a pre-built wheelhouse installed offline from the pinned `uv.lock`.
+3. **Model weights.** `ollama pull` cannot reach Ollama's registry. Carry the weights in on approved media, verify their checksums, and serve them from an internal model store.
+4. **Managed AWS services.** Bedrock, STS/IAM, CloudWatch, and ECS do not exist inside the boundary. Identity moves to the client's directory and service accounts, logs move to a local SIEM or log stack, and scheduling moves to local Docker, Kubernetes, or systemd.
+5. **Hardware sizing.** Bedrock hides GPUs. On-prem, the model's memory footprint (16 GB for `gemma4:26b`) and throughput decide which hardware to buy. Smaller models that fit cheaper hardware failed this agent's schema contract.
+6. **Updates and certificates.** Model upgrades, OS and CVE patches, CA certificates, and time sync all require a manual import process instead of automatic downloads.
+
+**Why a client would require this.** Commercial underwriting packets contain insured names and addresses, inspection reports, and loss history. A client may be bound by data-residency regulation, contracts that forbid third-party model processors, or internal policy that no policyholder data reaches an external AI API. With in-boundary hosting, the client can show auditors that the data never left infrastructure they control. The cost is that they take on the model operations a managed service otherwise handles.
 
 ---
 
 ## 8. Cost, Complexity, and Output-Quality Comparison & Recommendation
 
-> **TODO (Part 2 → finalize after Ollama run):** Complete side-by-side table comparing AWS (ECS Fargate + Bedrock `us.openai.gpt-6.2-sol`) vs. Simulated On-Prem (local Ollama) on cost, operational complexity, latency, and `B12.json` output quality, plus concrete recommendations for strict data-residency vs. standard commercial clients.
+| Dimension | AWS (ECS Fargate + Bedrock) | Simulated on-prem (Ollama `gemma4:26b`) |
+|---|---|---|
+| **Compute cost** | Fargate us-east-1: $0.04048 per vCPU-hour and $0.004445 per GB-hour, so 0.5 vCPU + 1 GB ≈ $0.025/hour. A 20 s scoring run is billed at the 1-minute minimum, about $0.0004 per case. | No per-run charge. Requires an owned GPU host with at least 16 GB GPU or unified memory for the model, plus power and depreciation. |
+| **Model cost** | Pay per token on the `us.` profile: about $2.20 per 1M input tokens and $11.00 per 1M output tokens (third-party-reported rates). Applying those rates to the on-prem run's token counts (3,775 in, 3,110 out) gives roughly $0.04 per case, scaling linearly with volume. | Zero marginal cost per token. Capacity is capped by the hardware. |
+| **Fixed network cost** | The NAT Gateway is the largest standing cost at $0.045/hour (about $32.85/month for 730 hours) plus $0.045/GB processed. VPC interface endpoints would replace it at a similar hourly cost. | None at inference time. |
+| **Latency (B12)** | 20 s container execution, including the Bedrock calls | 91–109 s on an Apple M5 GPU, about 5× slower |
+| **Setup complexity** | Higher at the start: two IAM roles, ECR, ECS cluster, task definition, VPC, subnets, NAT, endpoint, security group. After that, AWS operates it. | Lower at the start: install Ollama, pull the model, set one flag. A production version needs GPU servers, offline mirrors, patching, monitoring, and model upgrades owned by the team. |
+| **Access control** | Fine-grained, auditable IAM: one action on one inference profile. CloudTrail-ready. | Host-level only. Needs OS hardening and a service account, plus an authenticating proxy if exposed beyond loopback. |
+| **Output quality on B12** | Correct (`[0]`), with richer cross-checked citations (5 records for cooking). | Correct (`[0]`) with the same categories, but thinner citations. 3–4B models failed the schema entirely. |
+| **Scalability** | Run more tasks in parallel. Bedrock absorbs the load. | Bounded by local GPU memory and throughput. One model instance at a time per host. |
+| **Data residency** | Data leaves the VPC to Bedrock. The cross-region `us.` profile can process it in three US regions. | Data stays on the host. |
+
+**Recommendations:**
+
+- **Client with strict data-residency or no-third-party-processing requirements: deploy on-prem with Ollama or another private inference server.**
+  - Run `gemma4:26b` or larger on a dedicated GPU server inside the client's network, bound to an internal interface behind authentication rather than loopback.
+  - Supply images, wheels, and model weights from internal mirrors.
+  - Keep the Python rubric and evidence-ID checks as the safety net, since they caught every malformed answer from the smaller models.
+  - Route to human review any assessment whose citations are thinner than the rubric expects.
+  - Accept that the team now owns hardware sizing, patching, and model upgrades.
+  - If the client accepts a single AWS region but not a third-party API, there is a middle option: in-region Bedrock with a single-region model ID instead of the cross-region `us.` profile, plus PrivateLink endpoints instead of the NAT Gateway.
+- **Client without residency constraints: deploy on AWS.**
+  - It produced the better-grounded assessment about 5× faster (20 s vs 91–109 s) and needs no GPU hardware.
+  - Costs scale with volume, with no idle model capacity.
+  - Access is enforced and auditable through IAM, with logs in CloudWatch.
+  - The least-privilege roles and the private, ingress-free networking documented above already meet a standard commercial security bar.
