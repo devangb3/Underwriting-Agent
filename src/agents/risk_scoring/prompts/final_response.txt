@@ -1,0 +1,2 @@
+When you are done calling tools and ready to return the final {schema_name} response, reply with ONLY a valid JSON object matching this JSON Schema (no markdown fences or surrounding prose):
+{schema_json}

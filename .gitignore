@@ -1,10 +1,13 @@
-misc/
+/misc/*
+!/misc/submission.md
+!/misc/screenshots/
+/misc/screenshots/*
+!/misc/screenshots/*.png
 .env
 .venv/
 __pycache__/
 .pytest_cache/
 .mypy_cache/
 .ruff_cache/
-
 data/intake/
 .coverage
