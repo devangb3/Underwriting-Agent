@@ -8,7 +8,7 @@ from unittest.mock import MagicMock, Mock
 
 import pytest
 
-from src import observability
+from src import config, observability
 from src.agents.enrichment.models import Report
 from src.providers.review_models import review_models
 from src.retry import with_retries
@@ -214,7 +214,11 @@ def test_review_models_configure_independent_reviewers_passes_model_configuratio
     ]
 
 
-RETRY_LIMIT_CASES = [([], 2), (["--max-retries", "0"], 1), (["--max-retries", "3"], 4)]
+RETRY_LIMIT_CASES = [
+    ([], config.MAX_RETRIES + 1),
+    (["--max-retries", "0"], 1),
+    (["--max-retries", "3"], 4),
+]
 RETRY_LIMIT_IDS = ["default", "no-retries", "three-retries"]
 
 
