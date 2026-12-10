@@ -1,6 +1,6 @@
 # Lab Submission: Deploying the Underwriting Risk Scoring Agent to AWS and a Simulated On-Prem Environment
 
-- **Selected Agent:** Risk Scoring Agent (`src.agents.risk_scoring`) from the Week 8 commercial restaurant fire underwriting pipeline
+- **Selected Agent:** Risk Scoring Agent (`src.agents.risk_scoring`) from the underwriting pipeline
 - **Why This Agent:** Self-contained, stateless stage that takes an enriched `Case` packet (`examples/risk_scoring/B12.json`) and produces a schema-validated `Assessment` with grounded evidence IDs and deterministic Python R1 rubric totals—no MCP server or upstream stages required to demonstrate end-to-end execution.
 - **Test Input Used Across Both Deployments:** `examples/risk_scoring/B12.json` (*Juniper Oven Bakery*, `premises_id: B12`, `as_of: 2026-11-11`, `rubric: R1`, expected total `[0]`).
 
@@ -104,7 +104,7 @@ The `WriteAssessments` statement was added for assessment storage (see [Section 
 
 ## 2. Building, Pushing, and Deploying the Container to ECS/Fargate Under the Dedicated Roles
 
-- **Dockerfile:** `Dockerfile.risk-scoring` (multi-stage `python:3.12-slim` + `uv`, non-root user `10001:10001`, defaults: `MODEL_PROVIDER=bedrock`, `AWS_REGION=us-east-1`, `BEDROCK_MODEL_ID=us.openai.gpt-6.2-sol`, `DISABLE_TRACING=1`, `ENTRYPOINT ["python", "-m", "src.agents.risk_scoring"]`, `CMD ["examples/risk_scoring/B12.json"]`).
+- **Dockerfile:** `Dockerfile.risk-scoring` (multi-stage `python:3.12-slim` + `uv`, non-root user `10001:10001`).
 - **ECR Repository & Image:** `104005345381.dkr.ecr.us-east-1.amazonaws.com/cohort2-team_devang-underwriting-scoring:risk-scoring-20261208-211944` (`sha256:16a5ecbd20c964669b13419096660f8e8b39ab8f02cc20869af3aa37eb6b12ae`, `78.1 MB`).
 - **ECS Cluster:** `cohort2-team_devang-underwriting` (Fargate serverless).
 - **Task Definition:** `cohort2-team_devang-underwriting-scoring:1` (`0.5 vCPU`, `1 GB` RAM, `Linux/X86_64`, `awsvpc`), explicitly bound to `cohort2-team_devang-underwriting-scoring-task` (task role) and `cohort2-team_devang-underwriting-exec-role` (execution role).
@@ -167,9 +167,9 @@ The `WriteAssessments` statement was added for assessment storage (see [Section 
 - **Smaller models tried first:**
   - `llama3.2:latest` (3.2B) and `qwen3:4b` (4.0B) both failed `Findings` schema validation on `B12.json`, including after the agent's validation retry.
   - Llama invented a `{"findings": [...]}` wrapper. Qwen wrapped its JSON in Markdown prose.
-  - `gemma4:26b` was the smallest local model that produced a valid assessment.
+  - `gemma4:26b` was the local model that produced a valid assessment.
 
-**How the agent code was changed to call the local model.** The agent loop, scoring prompt, R1 rubric, and evidence checks are identical in both deployments. Only the `ToolModel` implementation behind them changes:
+**How the agent code was changed to call the local model.** The agent loop, scoring prompt, R1 rubric, and evidence checks are identical in both deployments due to proper abstractions defined. Only the `ToolModel` implementation behind them changes:
 
 | Piece | File | Role |
 |---|---|---|
@@ -248,12 +248,11 @@ PROVIDERS: Mapping[str, Callable[[], ToolModel]] = {
 
 ### 7.2 Networking Decisions & Reasoning
 - **Why a Dedicated VPC (`vpc-03f82d57d4364a244`) & Private Subnet (`subnet-0635452cbea4a3d17`) with `Public IP: DISABLED`:** Rather than piggybacking on another team's VPC in the shared lab account, a dedicated VPC (`cohort2-team_devang-underwriting-vpc`) isolates network boundaries cleanly. Because the risk-scoring agent is a one-shot batch worker that never serves inbound HTTP requests, placing the Fargate task in private subnet `cohort2-team_devang-underwriting-subnet-private1-us-east-1a` (`10.0.128.0/20`) with no public IP (`10.0.130.102` private only) removes all direct internet ingress surface.
-- **Why NAT Gateway (`nat-0352209869ee5de1c`) + S3 Gateway Endpoint (`vpce-067a57d9597c5db3c`):** Even with zero inbound traffic, the Fargate task must initiate outbound HTTPS (`TCP 443`) connections to Amazon ECR (image auth/pull), CloudWatch Logs, and Amazon Bedrock (`us.openai.gpt-6.2-sol`). Routing the private subnet (`rtb-04687815bfb025843`) through a NAT Gateway in the public subnet provides one-way outbound connectivity while blocking unsolicited internet ingress; the free S3 Gateway endpoint keeps ECR layer downloads and the assessment uploads (Section 9) on the AWS backbone, so neither is billed as NAT data processing. *(In a stricter production enterprise VPC, replacing the NAT Gateway with four AWS PrivateLink Interface Endpoints for `ecr.api`, `ecr.dkr`, `logs`, and `bedrock-runtime` eliminates internet egress altogether.)*
+- **Why NAT Gateway (`nat-0352209869ee5de1c`) + S3 Gateway Endpoint (`vpce-067a57d9597c5db3c`):** Even with zero inbound traffic, the Fargate task must initiate outbound HTTPS (`TCP 443`) connections to Amazon ECR (image auth/pull), CloudWatch Logs, and Amazon Bedrock (`us.openai.gpt-6.2-sol`). Routing the private subnet (`rtb-04687815bfb025843`) through a NAT Gateway in the public subnet provides one-way outbound connectivity while blocking unsolicited internet ingress; the free S3 Gateway endpoint keeps ECR layer downloads and the assessment uploads (Section 9) on the AWS backbone, so neither is billed as NAT data processing. 
 - **Why Zero Inbound / TCP 443-Only Outbound Security Group (`sg-0ca5dc4889ea18490`):** AWS Security Groups are stateful, so return traffic for outbound TLS requests is automatically permitted without any inbound rules. Leaving inbound rules empty enforces default-deny ingress, and replacing the default allow-all egress rule with TCP `443` only prevents accidental plaintext or lateral non-HTTPS traffic.
 
 ### 7.3 Architectural Changes Between AWS and Simulated On-Prem (Air-Gapped Considerations)
 
-The application code is the same in both deployments. The two differ in where the model runs and in everything around it:
 
 | Concern | AWS deployment | Simulated on-prem deployment |
 |---|---|---|
@@ -264,10 +263,9 @@ The application code is the same in both deployments. The two differ in where th
 | Compute | Fargate, 0.5 vCPU / 1 GB, no GPU. Model compute is AWS's problem. | Local Apple M5 GPU with 24 GB unified memory. The team must size, own, and patch it. |
 | Packaging and delivery | Docker image built from `python:3.12-slim` and pushed to ECR | Source checkout plus `uv sync --locked`, and model weights from `ollama pull` |
 | Logs and traces | CloudWatch Logs through the execution role | Terminal output. Tracing goes to a local Phoenix collector (`127.0.0.1:6006`) or is disabled. |
-| Assessment storage | JSON object in a private, SSE-S3-encrypted S3 bucket, written by the task role (`RESULTS_BUCKET` set) | Printed to stdout only (`RESULTS_BUCKET` unset). A real deployment would write to on-prem object storage or a database. |
+| Assessment storage | JSON object in a private, SSE-S3-encrypted S3 bucket, written by the task role | Printed to stdout only (`RESULTS_BUCKET` unset).|
 | Provider selection | `MODEL_PROVIDER=bedrock` (image default) | `--provider ollama` / `MODEL_PROVIDER=ollama` |
 
-**What would break in a real air-gapped environment.** The laptop is not air-gapped: it pulled the model, the Python packages, and Ollama itself from the internet. Inside a true air gap, every step that reached the internet needs an offline substitute:
 
 1. **Container base images and registries.** `python:3.12-slim` and ECR are unreachable. Use an internal registry such as Harbor or Artifactory, seeded with scanned, signed images.
 2. **Python dependencies.** `uv sync` cannot reach PyPI. Use a mirrored package index or a pre-built wheelhouse installed offline from the pinned `uv.lock`.
