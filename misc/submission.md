@@ -41,6 +41,28 @@ Rather than reusing a broad default role or personal credentials, two dedicated 
       }
     },
     {
+      "Sid": "InvokeFallbackProfile",
+      "Effect": "Allow",
+      "Action": "bedrock:InvokeModel",
+      "Resource": "arn:aws:bedrock:us-east-1:104005345381:inference-profile/us.amazon.ergo-1.0"
+    },
+    {
+      "Sid": "InvokeFallbackModelThroughProfile",
+      "Effect": "Allow",
+      "Action": "bedrock:InvokeModel",
+      "Resource": [
+        "arn:aws:bedrock:us-east-1::foundation-model/amazon.ergo-1.0",
+        "arn:aws:bedrock:us-east-2::foundation-model/amazon.ergo-1.0",
+        "arn:aws:bedrock:us-west-1::foundation-model/amazon.ergo-1.0",
+        "arn:aws:bedrock:us-west-2::foundation-model/amazon.ergo-1.0"
+      ],
+      "Condition": {
+        "ArnEquals": {
+          "bedrock:InferenceProfileArn": "arn:aws:bedrock:us-east-1:104005345381:inference-profile/us.amazon.ergo-1.0"
+        }
+      }
+    },
+    {
       "Sid": "WriteAssessments",
       "Effect": "Allow",
       "Action": "s3:PutObject",
@@ -50,7 +72,7 @@ Rather than reusing a broad default role or personal credentials, two dedicated 
 }
 ```
 
-The `WriteAssessments` statement was added for assessment storage (see [Section 9](#9-persisting-assessments-to-amazon-s3)).
+The `WriteAssessments` statement was added for assessment storage (see [Section 9](#9-persisting-assessments-to-amazon-s3)). The two `InvokeFallback…` statements were added for the Amazon Ergo 1.0 fallback model (see [Section 10](#10-model-availability-and-fallback)). They follow the same profile-plus-condition pattern as the primary.
 
 ![Task Role Summary](screenshots/2.png)
 
@@ -239,8 +261,13 @@ PROVIDERS: Mapping[str, Callable[[], ToolModel]] = {
 2. **Task Role (`cohort2-team_devang-underwriting-scoring-task`):**
    - Grants **only** `bedrock:InvokeModel` and `s3:PutObject`. There is no `bedrock:*`, no streaming, training, or management actions, and no DynamoDB or IAM access.
    - S3 access is write-only and limited to one prefix: `arn:aws:s3:::cohort2-team-devang-underwriting-assessments/risk-scoring/*`. The task cannot read, list, or delete objects, or write anywhere outside that prefix. Each run writes a new, timestamped key.
-   - Scoped to a single cross-region inference profile ARN (`arn:aws:bedrock:us-east-1:104005345381:inference-profile/us.openai.gpt-6.2-sol`).
-   - Underlying foundation model ARNs are restricted to `openai.gpt-6.2-sol` in the three US routing regions (`us-east-1`, `us-east-2`, `us-west-2`) and gated by `"Condition": {"ArnEquals": {"bedrock:InferenceProfileArn": "..."}}`, preventing direct un-profiled model calls.
+   - Scoped to exactly two cross-region inference profile ARNs:
+     - the primary, `arn:aws:bedrock:us-east-1:104005345381:inference-profile/us.openai.gpt-6.2-sol`
+     - the fallback, `arn:aws:bedrock:us-east-1:104005345381:inference-profile/us.amazon.ergo-1.0` (Section 10)
+   - The underlying foundation model ARNs are limited to two sets:
+     - `openai.gpt-6.2-sol`
+     - `amazon.ergo-1.0`
+   - Each set is gated by `"Condition": {"ArnEquals": {"bedrock:InferenceProfileArn": "..."}}` for its own profile. This prevents direct model calls that bypass a profile.
 3. **Execution Role (`cohort2-team_devang-underwriting-exec-role`):**
    - `ecr:GetAuthorizationToken` requires `Resource: "*"` per AWS IAM specification (registry-level auth token).
    - Image layer pull actions (`ecr:BatchCheckLayerAvailability`, `ecr:BatchGetImage`, `ecr:GetDownloadUrlForLayer`) are scoped exclusively to `repository/cohort2-team_devang-underwriting-scoring` (read-only; no push/delete).
@@ -356,3 +383,131 @@ The first deployment wrote each assessment only to CloudWatch Logs, which are ha
 ![Stored assessment JSON opened from S3](screenshots/9i-s3-object-content.png)
 
 **Cost.** S3 adds almost nothing at this volume. Each run is one `PutObject` request (about $0.005 per 1,000 requests) and about 2.4 KB of S3 Standard storage (about $0.023 per GB-month). The gateway endpoint is free and keeps the upload off the NAT Gateway's per-GB charge.
+
+---
+
+## 10. Model Availability and Fallback
+
+This section covers what the cross-region inference profile already provides, and the application-level model fallback added to cover the gap, with references to the AWS documentation.
+
+**What the cross-region profile provides.**
+- **AWS picks the Region.** The task calls the geographic inference profile `us.openai.gpt-6.2-sol`, not a single-region model ID. *"Amazon Bedrock automatically selects a commercial AWS Region within that geography to process your inference request."* [1] The caller chooses the profile, and Bedrock chooses one of its Regions (`us-east-1`, `us-east-2`, `us-west-2`) for each request. 
+- **Requests use compute in several Regions.** *"Cross-Region inference routes requests by using compute across the Regions defined in the inference profile."* [2] The task therefore does not depend on capacity in `us-east-1` alone.
+- **Data stays in the US.** *"Cross-Region inference requests to an inference profile tied to a geography (such as US, EU, and APAC) stay within that geography."* [2]
+- **The IAM policy matches AWS guidance.** AWS requires that *"When you specify an inference profile in the `Resource` field … you must also specify the foundation model in each Region associated with it"* [3]. It also recommends using the `bedrock:InferenceProfileArn` condition key so that models can be invoked only through the profile [3]. Section 1a does both.
+- **The application retries.** The scoring loop retries a failed model call up to twice (`MAX_RETRIES = 2`), with exponential backoff of 0.5 s and then 1 s. If the last retry also fails, it raises `ScoringError`, so ECS reports the task as failed instead of returning a partial assessment.
+
+**Application-level fallback to Amazon Ergo 1.0.**
+
+Following AWS's recommendation [1], the task now falls back to a second Bedrock model when the primary fails.
+
+- **Fallback model.** Amazon Ergo 1.0, through its US geographic profile `us.amazon.ergo-1.0` [5].
+  - It supports the Converse API, client-side tool use and system prompts [5], so the existing `Bedrock` adapter calls it without changes.
+  - It is an Amazon first-party model from a different vendor than the primary. An OpenAI-specific problem, or the primary reaching its quota, does not affect it.
+  - It is available under the existing AWS Agreement and Service Terms, with no use-case form or eligibility restriction [5].
+  - **A provider outside AWS** such as OpenRouter would need a stored API key, would send case data to a third party outside AWS (which conflicts with Section 8), and would add a new vendor for the client to approve.
+- **Code change.**
+  - `src/providers/fallback.py` adds `FallbackToolModel`. It sends each model turn to the primary. If the primary raises a model error or times out, it sends the same turn to the fallback and logs `Primary model failed (...)` to stderr, which ECS forwards to CloudWatch.
+  - `src/providers/factory.py` wraps the Bedrock adapter only when `BEDROCK_FALLBACK_MODEL_ID` is set. When the variable is unset, the task behaves exactly as before. Setting it to the primary's ID is rejected at startup.
+  - The `Bedrock` adapter now accepts a per-instance output cap and optional extra request fields, such as `reasoning_effort` for models that accept it through Converse. Only the fallback uses them, and the primary's request is unchanged.
+  - The scoring logic is unchanged. Unit tests cover success, both failure triggers, the case where both models fail, the factory wiring, and the request fields.
+- **Mixing models within one run.** The fallback applies per turn, so one run can use both models. This is safe because the agent keeps its conversation history in a provider-neutral format, and the adapter rebuilds the Converse request on every turn. Reasoning blocks are never sent back in later turns.
+- **Deployment changes.**
+  - The task definition adds `BEDROCK_FALLBACK_MODEL_ID=us.amazon.ergo-1.0`.
+  - The task role gets two more `bedrock:InvokeModel` statements, following the same pattern as Section 1a:
+    - one on the Ergo inference profile ARN
+    - one on the `amazon.ergo-1.0` foundation-model ARN in each of the profile's four US Regions, gated by `bedrock:InferenceProfileArn`
+  - The first forced-fallback run allowed only `us-east-1` and `us-east-2`. It failed with `AccessDeniedException` on `arn:aws:bedrock:us-west-1::foundation-model/amazon.ergo-1.0`, which is the behaviour AWS documents for a destination Region missing from the policy [2]. Adding `us-west-1` and `us-west-2` fixed it.
+  - No networking change is needed.
+
+**Task-role policy as applied in IAM.** This is the full inline policy `cohort2-team_devang-underwriting-scoring-taskPolicy` after the change. It is identical to the policy in Section 1a.
+
+```json
+{
+	"Version": "2012-10-17",
+	"Statement": [
+		{
+			"Sid": "InvokeScoringProfile",
+			"Effect": "Allow",
+			"Action": "bedrock:InvokeModel",
+			"Resource": "arn:aws:bedrock:us-east-1:104005345381:inference-profile/us.openai.gpt-6.2-sol"
+		},
+		{
+			"Sid": "InvokeScoringModelThroughProfile",
+			"Effect": "Allow",
+			"Action": "bedrock:InvokeModel",
+			"Resource": [
+				"arn:aws:bedrock:us-east-1::foundation-model/openai.gpt-6.2-sol",
+				"arn:aws:bedrock:us-east-2::foundation-model/openai.gpt-6.2-sol",
+				"arn:aws:bedrock:us-west-2::foundation-model/openai.gpt-6.2-sol"
+			],
+			"Condition": {
+				"ArnEquals": {
+					"bedrock:InferenceProfileArn": "arn:aws:bedrock:us-east-1:104005345381:inference-profile/us.openai.gpt-6.2-sol"
+				}
+			}
+		},
+		{
+			"Sid": "InvokeFallbackProfile",
+			"Effect": "Allow",
+			"Action": "bedrock:InvokeModel",
+			"Resource": "arn:aws:bedrock:us-east-1:104005345381:inference-profile/us.amazon.ergo-1.0"
+		},
+		{
+			"Sid": "InvokeFallbackModelThroughProfile",
+			"Effect": "Allow",
+			"Action": "bedrock:InvokeModel",
+			"Resource": [
+				"arn:aws:bedrock:us-east-1::foundation-model/amazon.ergo-1.0",
+				"arn:aws:bedrock:us-east-2::foundation-model/amazon.ergo-1.0",
+				"arn:aws:bedrock:us-west-1::foundation-model/amazon.ergo-1.0",
+				"arn:aws:bedrock:us-west-2::foundation-model/amazon.ergo-1.0"
+			],
+			"Condition": {
+				"ArnEquals": {
+					"bedrock:InferenceProfileArn": "arn:aws:bedrock:us-east-1:104005345381:inference-profile/us.amazon.ergo-1.0"
+				}
+			}
+		},
+		{
+			"Sid": "WriteAssessments",
+			"Effect": "Allow",
+			"Action": "s3:PutObject",
+			"Resource": "arn:aws:s3:::cohort2-team-devang-underwriting-assessments/risk-scoring/*"
+		}
+	]
+}
+```
+
+**Normal run with the fallback configured (`B12.json`).**
+- Revision 3, with no overrides: the primary `us.openai.gpt-6.2-sol` was available.
+- Result: `possible_totals: [0]`, with the same four categories as the earlier runs.
+- The assessment was saved to `s3://cohort2-team-devang-underwriting-assessments/risk-scoring/B12/2026-11-11/20261210T182451Z.json`.
+- Configuring the fallback did not change normal behaviour.
+
+![Normal run on revision 3 — assessment saved to S3](screenshots/10d-normal-run-logs.png)
+
+**Forced-fallback run and verification (`B12.json`).**
+- **Setup.** Task `65574a9bd7b44bbf96977b1b640106c2` ran on task definition revision 3 (image pull 5 s, container execution 21 s), with image `cohort2-team_devang-underwriting-scoring:risk-scoring-20261210-120934`. It used the same private subnet, the same security group, and no public IP.
+- **How the primary was broken.** A container override set `BEDROCK_MODEL_ID=us.openai.not-a-real-model`, so every primary call failed.
+- **Fallback switch.** The log shows `Primary model failed (Bedrock converse request failed: ... ValidationException ... The provided model identifier is invalid.). Retrying the turn on the fallback model.` twice, once per model turn. The first turn opened the evidence records through `get_records`. The second wrote the final assessment. Ergo answered both turns, so none of the scoring loop's retries were used.
+- **Result.**
+  - Every factor matches the primary-model run in Section 9: `oven_reheat`, `current`, `current`, `zero`.
+  - `possible_totals` is `[0]`.
+  - Grounding is as thorough as the primary's. Ergo cited the same five records for cooking (`BI1, BA2, BO8, BP4, BI0`), and it correctly attributed the 2024 fryer to Suite A rather than Suite B.
+- **Storage.** The assessment was saved to `s3://cohort2-team-devang-underwriting-assessments/risk-scoring/B12/2026-11-11/20261210T182547Z.json`.
+
+![Forced-fallback task — Stopped, revision 3, run for 21 s](screenshots/10a-fallback-task-overview.png)
+
+![Forced-fallback run — Primary model failed, retrying on the fallback model](screenshots/10b-fallback-logs-primary-failed.png)
+
+![Forced-fallback run — assessment saved to S3 with the B12 findings](screenshots/10c-fallback-logs-saved.png)
+
+- **Remaining gap.** A Bedrock-wide outage still stops both models. Covering it would need a provider outside AWS, with the residency trade-off above. That trade-off is not justified for a batch task that exits non-zero and can be re-run.
+
+**References.**
+1. AWS, *Increase throughput with cross-Region inference*, section "Choosing between Geographic and Global cross-Region inference": https://docs.aws.amazon.com/bedrock/latest/userguide/cross-region-inference.html
+2. AWS, *Geographic cross-Region inference*, sections "Use Geographic cross-Region inference" and "Geographic cross-Region inference considerations": https://docs.aws.amazon.com/bedrock/latest/userguide/geographic-cross-region-inference.html
+3. AWS, *Prerequisites for inference profiles* (IAM): https://docs.aws.amazon.com/bedrock/latest/userguide/inference-profiles-prereq.html
+4. AWS, *Quotas for Amazon Bedrock* (runtime quotas): https://docs.aws.amazon.com/bedrock/latest/userguide/quotas.html
+5. AWS, *Amazon Ergo 1.0* model card (Regional availability, APIs, limits): https://docs.aws.amazon.com/bedrock/latest/userguide/model-card-amazon-ergo-1-0.html
