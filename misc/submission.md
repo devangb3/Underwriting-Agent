@@ -133,6 +133,14 @@ The `WriteAssessments` statement was added for assessment storage (see [Section 
 
 ![Terminal output of ECR login, docker build, and docker push](screenshots/3.png)
 
+A terminal run used revision 3. ECS accepted the Fargate task with no launch failures. The second command shows the dedicated task role and execution role assigned to that revision.
+
+![Terminal launch of revision 3 and confirmation of its two IAM roles](screenshots/3c-fargate-terminal-launch.png)
+
+Task `8205af640b9e4ce1a6f4cb0174a18766` completed with container exit code `0`. ECS reported `STOPPED` after the scoring process exited.
+
+![Terminal confirmation of successful completion for the revision 3 task](screenshots/3d-fargate-terminal-completion.png)
+
 ![ECS Task Configuration showing Task Role, Execution Role, and Private Networking](screenshots/3b.png)
 
 ---
@@ -166,14 +174,18 @@ The `WriteAssessments` statement was added for assessment storage (see [Section 
 - **Public Subnet (NAT Gateway Placement):** `subnet-00cd8996cd8b673f4` (`cohort2-team_devang-underwriting-subnet-public1-us-east-1a`, `us-east-1a`, routed via `rtb-0e06f1afb244d40a7` → `cohort2-team_devang-underwriting-igw`)
 - **Public IP Assignment on Task:** `DISABLED` (ENI `eni-0f5757bbd83d862d6` received private IP `10.0.130.102` only; no public IPv4 address)
 - **Private Route Table (`rtb-04687815bfb025843`):**
-  - Local VPC CIDR → `local`
-  - `0.0.0.0/0` → `nat-0352209869ee5de1c` (`cohort2-team_devang-underwriting-nat-public1-us-east-1a`, outbound-only HTTPS)
-  - S3 Gateway Endpoint: `vpce-067a57d9597c5db3c` (`cohort2-team_devang-underwriting-vpce-s3`, `com.amazonaws.us-east-1.s3`). It carries ECR image layer downloads and the assessment uploads from Section 9.
+  - `10.0.0.0/16` and `10.60.0.0/16` → `local`
+  - `0.0.0.0/0` → `nat-0352209869ee5de1c` (`cohort2-team_devang-underwriting-nat-public1-us-east-1a`, default route for outbound IPv4 traffic)
+- **S3 gateway endpoint shown in the VPC resource map.** `vpce-067a57d9597c5db3c` (`cohort2-team_devang-underwriting-vpce-s3`, `com.amazonaws.us-east-1.s3`). The subnet route table captured below shows no S3 prefix-list route, so the map alone does not establish that this subnet used the endpoint for the uploads in Section 9.
 - **Security Group:** `sg-0ca5dc4889ea18490` (`cohort2-team_devang-underwriting-scoring-sg`)
   - **Inbound Rules:** **None** (`0` rules — batch scoring task never accepts incoming connections)
-  - **Outbound Rules:** **TCP `443` (HTTPS) to `0.0.0.0/0` only** (`sgr-0f54dad74433a7ccb`; default allow-all egress rule revoked so only TLS traffic to ECR, CloudWatch Logs, Amazon Bedrock, and Amazon S3 is permitted)
+  - **Outbound Rules:** **TCP `443` (HTTPS) to `0.0.0.0/0` only** (`sgr-0f54dad74433a7ccb`; replaces the default allow-all rule. The task uses HTTPS to reach ECR, CloudWatch Logs, Bedrock, and S3)
 
 ![VPC Resource Map — Dedicated VPC, Subnets, Route Tables, IGW, NAT Gateway, and S3 Endpoint](screenshots/6a-vpc-resource-map.png)
+
+The launch command in Section 2 selects this subnet. Public IPv4 auto-assignment is disabled, and the default IPv4 route points to the NAT gateway.
+
+![Private subnet in us-east-1a with public IPv4 auto-assignment disabled, two local routes, and a default route to the NAT gateway](screenshots/6d-private-subnet-routes.png)
 
 ![Security Group Inbound Rules — Zero Inbound Allowed](screenshots/6b-sg-inbound.png)
 
@@ -195,7 +207,7 @@ The `WriteAssessments` statement was added for assessment storage (see [Section 
 
 | Piece | File | Role |
 |---|---|---|
-| Provider registry | `src/providers/factory.py` | `"ollama": Ollama.from_env` sits next to `"bedrock": Bedrock.from_env`. `--provider ollama` or `MODEL_PROVIDER=ollama` selects it. |
+| Provider registry | `src/providers/factory.py` | `"ollama": Ollama.from_env` sits next to `"bedrock": bedrock_from_env`. `--provider ollama` or `MODEL_PROVIDER=ollama` selects it. |
 | Local adapter | `src/providers/ollama.py` | Sends `POST {OLLAMA_BASE_URL}/api/chat` with `stream: false` and the `get_records` tool. It translates Ollama tool calls and token counts into the shared `ToolTurn` type. |
 | Configuration | env vars | `OLLAMA_MODEL` (default `gemma4:26b`), `OLLAMA_BASE_URL` (default `http://127.0.0.1:11434`), `OLLAMA_TIMEOUT` (default `600` s). No credentials. |
 
@@ -207,7 +219,7 @@ DEFAULT_TIMEOUT = 600.0
 
 # src/providers/factory.py
 PROVIDERS: Mapping[str, Callable[[], ToolModel]] = {
-    "bedrock": Bedrock.from_env,
+    "bedrock": bedrock_from_env,
     "ollama": Ollama.from_env,
     "openrouter": OpenRouter.from_env,
 }
@@ -276,16 +288,15 @@ PROVIDERS: Mapping[str, Callable[[], ToolModel]] = {
 ### 7.2 Networking Decisions & Reasoning
 - **Why a Dedicated VPC (`vpc-03f82d57d4364a244`) & Private Subnet (`subnet-0635452cbea4a3d17`) with `Public IP: DISABLED`:** Rather than piggybacking on another team's VPC in the shared lab account, a dedicated VPC (`cohort2-team_devang-underwriting-vpc`) isolates network boundaries cleanly. Because the risk-scoring agent is a one-shot batch worker that never serves inbound HTTP requests, placing the Fargate task in private subnet `cohort2-team_devang-underwriting-subnet-private1-us-east-1a` (`10.0.128.0/20`) with no public IP (`10.0.130.102` private only) removes all direct internet ingress surface.
 - **Why NAT Gateway (`nat-0352209869ee5de1c`) + S3 Gateway Endpoint (`vpce-067a57d9597c5db3c`):** Even with zero inbound traffic, the Fargate task must initiate outbound HTTPS (`TCP 443`) connections to Amazon ECR (image auth/pull), CloudWatch Logs, and Amazon Bedrock (`us.openai.gpt-6.2-sol`). Routing the private subnet (`rtb-04687815bfb025843`) through a NAT Gateway in the public subnet provides one-way outbound connectivity while blocking unsolicited internet ingress; the free S3 Gateway endpoint keeps ECR layer downloads and the assessment uploads (Section 9) on the AWS backbone, so neither is billed as NAT data processing. 
-- **Why Zero Inbound / TCP 443-Only Outbound Security Group (`sg-0ca5dc4889ea18490`):** AWS Security Groups are stateful, so return traffic for outbound TLS requests is automatically permitted without any inbound rules. Leaving inbound rules empty enforces default-deny ingress, and replacing the default allow-all egress rule with TCP `443` only prevents accidental plaintext or lateral non-HTTPS traffic.
+- **Why Zero Inbound / TCP 443-Only Outbound Security Group (`sg-0ca5dc4889ea18490`):** AWS Security Groups are stateful, so return traffic for outbound TLS requests is automatically permitted without any inbound rules. The empty inbound rule set fits a batch worker that accepts no incoming connections. The outbound rule restricts the destination port. The AWS clients establish TLS and verify the service certificates.
 
 ### 7.3 Architectural Changes Between AWS and Simulated On-Prem (Air-Gapped Considerations)
 
-
 | Concern | AWS deployment | Simulated on-prem deployment |
 |---|---|---|
-| Model endpoint | Amazon Bedrock `us.openai.gpt-6.2-sol` over HTTPS through a cross-region inference profile | Ollama `gemma4:26b` at `http://127.0.0.1:11434/api/chat` |
-| Where case data goes | Leaves the VPC through the NAT Gateway to Bedrock. The `us.` profile may route it to `us-east-1`, `us-east-2`, or `us-west-2`. | Never leaves the host. The loopback bind means it is unreachable even from the LAN. |
-| Identity and access | Temporary credentials from the IAM task role, scoped to one inference profile | None. Being on the host is the access control, which makes OS accounts and disk encryption the real controls. |
+| Model endpoint | Amazon Bedrock over HTTPS. Revision 3 uses the primary US profile and can retry a failed turn on the Ergo US profile (Section 10). | Ollama `gemma4:26b` at `http://127.0.0.1:11434/api/chat` |
+| Where case data goes | Leaves the VPC through the NAT Gateway to Bedrock. Both profiles may process requests in the US Regions listed in Section 10’s task policy. The fallback also includes `us-west-1`. | Never leaves the host. The loopback bind means it is unreachable even from the LAN. |
+| Identity and access | Temporary task-role credentials permit inference through the two named profiles and assessment writes to one S3 prefix | None. Being on the host is the access control, which makes OS accounts and disk encryption the real controls. |
 | Network controls | Private subnet, no public IP, zero inbound rules, TCP 443 egress only | The loopback bind replaces the security group. No egress is required at inference time. |
 | Compute | Fargate, 0.5 vCPU / 1 GB, no GPU. Model compute is AWS's problem. | Local Apple M5 GPU with 24 GB unified memory. The team must size, own, and patch it. |
 | Packaging and delivery | Docker image built from `python:3.12-slim` and pushed to ECR | Source checkout plus `uv sync --locked`, and model weights from `ollama pull` |
@@ -310,29 +321,29 @@ PROVIDERS: Mapping[str, Callable[[], ToolModel]] = {
 | Dimension | AWS (ECS Fargate + Bedrock) | Simulated on-prem (Ollama `gemma4:26b`) |
 |---|---|---|
 | **Compute cost** | Fargate us-east-1: $0.04048 per vCPU-hour and $0.004445 per GB-hour, so 0.5 vCPU + 1 GB ≈ $0.025/hour. A 20 s scoring run is billed at the 1-minute minimum, about $0.0004 per case. | No per-run charge. Requires an owned GPU host with at least 16 GB GPU or unified memory for the model, plus power and depreciation. |
-| **Model cost** | Pay per token on the `us.` profile: about $2.20 per 1M input tokens and $11.00 per 1M output tokens (third-party-reported rates). Applying those rates to the on-prem run's token counts (3,775 in, 3,110 out) gives roughly $0.04 per case, scaling linearly with volume. | Zero marginal cost per token. Capacity is capped by the hardware. |
+| **Model cost** | AWS lists $2.20 per million input tokens and $11.00 per million output tokens for GPT-6.2 Sol on the US geographic cross-region profile (Standard tier, short context). Using the local B12 run’s 3,775 input and 3,110 output tokens gives an estimated Bedrock model cost of $0.0425 for that case. [AWS model pricing](https://docs.aws.amazon.com/bedrock/latest/userguide/model-card-openai-gpt-6-2-sol.html) | Zero marginal cost per token. Capacity is capped by the hardware. |
 | **Fixed network cost** | The NAT Gateway is the largest standing cost at $0.045/hour (about $32.85/month for 730 hours) plus $0.045/GB processed. VPC interface endpoints would replace it at a similar hourly cost. | None at inference time. |
 | **Latency (B12)** | 20 s container execution, including the Bedrock calls | 91–109 s on an Apple M5 GPU, about 5× slower |
 | **Setup complexity** | Higher at the start: two IAM roles, ECR, ECS cluster, task definition, VPC, subnets, NAT, endpoint, security group. After that, AWS operates it. | Lower at the start: install Ollama, pull the model, set one flag. A production version needs GPU servers, offline mirrors, patching, monitoring, and model upgrades owned by the team. |
-| **Access control** | Fine-grained, auditable IAM: one action on one inference profile. CloudTrail-ready. | Host-level only. Needs OS hardening and a service account, plus an authenticating proxy if exposed beyond loopback. |
+| **Access control** | The task role can invoke the two named Bedrock profiles and write assessments to one S3 prefix. The execution role handles image pulls and logs. | Host-level only. Needs OS hardening and a service account, plus an authenticating proxy if exposed beyond loopback. |
 | **Output quality on B12** | Correct (`[0]`), with richer cross-checked citations (5 records for cooking). | Correct (`[0]`) with the same categories, but thinner citations. 3–4B models failed the schema entirely. |
 | **Scalability** | Run more tasks in parallel. Bedrock absorbs the load. | Bounded by local GPU memory and throughput. One model instance at a time per host. |
-| **Data residency** | Data leaves the VPC to Bedrock. The cross-region `us.` profile can process it in three US regions. | Data stays on the host. |
+| **Data residency** | Data leaves the VPC to Bedrock. The primary profile can process it in three US Regions and the fallback in four (Section 10). | Data stays on the host. |
 
 **Recommendations:**
 
-- **Client with strict data-residency or no-third-party-processing requirements: deploy on-prem with Ollama or another private inference server.**
+- **Client whose cases must stay on client-controlled infrastructure.** Deploy on-prem with Ollama or another private inference server.
   - Run `gemma4:26b` or larger on a dedicated GPU server inside the client's network, bound to an internal interface behind authentication rather than loopback.
   - Supply images, wheels, and model weights from internal mirrors.
   - Keep the Python rubric and evidence-ID checks as the safety net, since they caught every malformed answer from the smaller models.
   - Route to human review any assessment whose citations are thinner than the rubric expects.
   - Accept that the team now owns hardware sizing, patching, and model upgrades.
-  - If the client accepts a single AWS region but not a third-party API, there is a middle option: in-region Bedrock with a single-region model ID instead of the cross-region `us.` profile, plus PrivateLink endpoints instead of the NAT Gateway.
+- **Client that permits AWS processing in one approved Region.** Use Bedrock only if the chosen model supports in-region inference there. Configure the primary and any fallback for that same Region, and use a Bedrock interface endpoint for private connectivity.
 - **Client without residency constraints: deploy on AWS.**
   - It produced the better-grounded assessment about 5× faster (20 s vs 91–109 s) and needs no GPU hardware.
   - Costs scale with volume, with no idle model capacity.
   - Access is enforced and auditable through IAM, with logs in CloudWatch.
-  - The least-privilege roles and the private, ingress-free networking documented above already meet a standard commercial security bar.
+  - Review the allowed processing Regions and S3 retention period with the client before production use.
 
 ---
 
