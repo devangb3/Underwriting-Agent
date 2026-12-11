@@ -6,6 +6,7 @@ from pathlib import Path
 
 import pytest
 
+from src import config
 from src.agents.risk_scoring.agent import ScoringError, score_risk
 from src.agents.risk_scoring.records import Case, ReadRequest, RecordError, RecordStore
 from src.agents.risk_scoring.rubric import POINTS, R1, Rubric, RubricError, get_rubric
@@ -396,13 +397,13 @@ def test_score_risk_with_invalid_findings_raises_scoring_error():
         score_risk(_packet("B12"), model)
 
 
-def test_score_risk_with_invalid_findings_requests_one_correction():
+def test_score_risk_with_invalid_findings_requests_corrections_up_to_limit():
     model = _ToolModel(lambda _: _turn("{}"))
 
     with suppress(ScoringError):
         score_risk(_packet("B12"), model)
 
-    assert len(model.requests) == 2
+    assert len(model.requests) == config.MAX_RETRIES + 1
 
 
 def test_score_risk_with_unknown_tool_raises_at_budget_limit():

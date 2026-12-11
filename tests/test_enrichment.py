@@ -5,6 +5,7 @@ from unittest.mock import Mock
 
 import pytest
 
+from src import config
 from src.agents.enrichment.investigation import Investigation
 from src.agents.enrichment.models import Evidence, Premises
 from src.agents.enrichment.research import research
@@ -508,7 +509,7 @@ def test_research_bounds_invalid_model_responses(reply, error):
 
 @pytest.mark.integration
 @pytest.mark.usefixtures("services")
-def test_persistent_research_timeout_is_retried_once_raises_timeouterror():
+def test_persistent_research_timeout_raises_timeouterror_after_retries():
     model = Mock()
     model.tool_turn.side_effect = TimeoutError("offline")
 
@@ -518,14 +519,14 @@ def test_persistent_research_timeout_is_retried_once_raises_timeouterror():
 
 @pytest.mark.integration
 @pytest.mark.usefixtures("services")
-def test_persistent_research_timeout_is_retried_once():
+def test_persistent_research_timeout_is_retried_up_to_limit():
     model = Mock()
     model.tool_turn.side_effect = TimeoutError("offline")
 
     with suppress(TimeoutError):
         research(DINER, EARLY, model)
 
-    assert model.tool_turn.call_count == 2
+    assert model.tool_turn.call_count == config.MAX_RETRIES + 1
 
 
 class _FakeEvidenceGateway:

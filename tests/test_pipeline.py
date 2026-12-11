@@ -4,6 +4,7 @@ from unittest.mock import Mock
 
 import pytest
 
+from src import config
 from src.agents.intake.errors import IntakeError
 from src.controllers.pipeline import run_review
 from src.models.domain import Application, PropertyField
@@ -193,10 +194,10 @@ def _pipeline_on_intake_timeout():
     return intake, review, downstream
 
 
-def test_pipeline_on_intake_timeout_retries_once():
+def test_pipeline_on_intake_timeout_retries_up_to_limit():
     intake, _, _ = _pipeline_on_intake_timeout()
 
-    assert intake.complete.call_count == 2
+    assert intake.complete.call_count == config.MAX_RETRIES + 1
 
 
 def test_pipeline_on_intake_timeout_fails_at_intake():

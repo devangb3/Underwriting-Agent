@@ -3,6 +3,7 @@ from dataclasses import dataclass, field
 
 import pytest
 
+from src import config
 from src.agents.intake.errors import IntakeError, OutsideIntakeScope
 from src.agents.intake.interview import (
     Claim,
@@ -280,6 +281,10 @@ def test_interview_on_repair_date_retraction_selects_next_question(
     assert followup == question
 
 
+# One extraction call, MAX_RETRIES corrections, then one follow-up question call.
+EXTRACTION_ATTEMPTS_PLUS_FOLLOWUP = 1 + config.MAX_RETRIES + 1
+
+
 def _interview_with_invalid_extraction(response: str):
     model = StubModel(response)
     draft = Draft(Claim("Maple Diner"))
@@ -329,7 +334,7 @@ def test_interview_with_invalid_extraction_sends_extraction_feedback(response):
 def test_interview_with_invalid_extraction_bounds_attempts(response):
     _, _, _, _, model = _interview_with_invalid_extraction(response)
 
-    assert len(model.inputs) == 3
+    assert len(model.inputs) == EXTRACTION_ATTEMPTS_PLUS_FOLLOWUP
 
 
 def test_later_unanswered_fields_preserve_existing_claims() -> None:
@@ -477,7 +482,7 @@ def test_interview_with_invalid_incident_update_bounds_attempts(
 ):
     _, _, _, model = _interview_with_invalid_incident_update(indexes)
 
-    assert len(model.inputs) == 3
+    assert len(model.inputs) == EXTRACTION_ATTEMPTS_PLUS_FOLLOWUP
 
 
 def _interview_with_documented_property(

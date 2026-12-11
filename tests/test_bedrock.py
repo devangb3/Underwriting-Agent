@@ -11,6 +11,7 @@ from src.models.tool_chat import Message
 from src.providers.bedrock import (
     DEFAULT_MODEL,
     DEFAULT_REGION,
+    MAX_TOKENS,
     Bedrock,
     BedrockError,
 )
@@ -87,6 +88,12 @@ def _final_text_response(text: str = '{"status":"ok"}') -> dict[str, object]:
         },
         "usage": {"inputTokens": 80, "outputTokens": 20, "totalTokens": 100},
     }
+
+
+SAMPLE_MESSAGES: list[Message] = [
+    {"role": "system", "content": "Assess risk."},
+    {"role": "user", "content": '{"premises_id":"B12"}'},
+]
 
 
 # ---------- configuration ----------
@@ -171,6 +178,49 @@ def test_bedrock_tool_turn_sends_model_id_and_tool_config() -> None:
         ],
         "toolChoice": {"auto": {}},
     }
+
+
+def test_bedrock_tool_turn_sends_default_max_tokens() -> None:
+    client = _FakeConverseClient(_tool_use_response())
+    adapter = Bedrock(client=client)
+
+    adapter.tool_turn(SAMPLE_MESSAGES, [SAMPLE_TOOL], SAMPLE_SCHEMA, "risk_findings")
+
+    assert client.requests[0]["inferenceConfig"] == {"maxTokens": MAX_TOKENS}
+
+
+def test_bedrock_tool_turn_sends_configured_max_tokens() -> None:
+    client = _FakeConverseClient(_tool_use_response())
+    adapter = Bedrock(client=client, max_tokens=8192)
+
+    adapter.tool_turn(SAMPLE_MESSAGES, [SAMPLE_TOOL], SAMPLE_SCHEMA, "risk_findings")
+
+    assert client.requests[0]["inferenceConfig"] == {"maxTokens": 8192}
+
+
+def test_bedrock_tool_turn_omits_request_fields_by_default() -> None:
+    client = _FakeConverseClient(_tool_use_response())
+    adapter = Bedrock(client=client)
+
+    adapter.tool_turn(SAMPLE_MESSAGES, [SAMPLE_TOOL], SAMPLE_SCHEMA, "risk_findings")
+
+    assert "additionalModelRequestFields" not in client.requests[0]
+
+
+def test_bedrock_tool_turn_sends_request_fields() -> None:
+    client = _FakeConverseClient(_tool_use_response())
+    adapter = Bedrock(client=client, request_fields={"reasoning_effort": "low"})
+
+    adapter.tool_turn(SAMPLE_MESSAGES, [SAMPLE_TOOL], SAMPLE_SCHEMA, "risk_findings")
+
+    assert client.requests[0]["additionalModelRequestFields"] == {
+        "reasoning_effort": "low"
+    }
+
+
+def test_bedrock_zero_max_tokens_raises_bedrock_error() -> None:
+    with pytest.raises(BedrockError, match="max_tokens"):
+        Bedrock(client=_FakeConverseClient(), max_tokens=0)
 
 
 def test_bedrock_tool_turn_appends_rendered_final_response_prompt() -> None:

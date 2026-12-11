@@ -42,6 +42,8 @@ class Bedrock:
         region: str = DEFAULT_REGION,
         *,
         client: ConverseClient | None = None,
+        max_tokens: int = MAX_TOKENS,
+        request_fields: Mapping[str, str] | None = None,
     ) -> None:
         self._model = model.strip()
         if not self._model:
@@ -49,6 +51,10 @@ class Bedrock:
         self._region = region.strip()
         if not self._region:
             raise BedrockError("Set AWS_REGION to a non-empty AWS region.")
+        if max_tokens < 1:
+            raise BedrockError("Bedrock max_tokens must be at least 1.")
+        self._max_tokens = max_tokens
+        self._request_fields = dict(request_fields or {})
         self._client: ConverseClient = (
             client
             if client is not None
@@ -62,6 +68,14 @@ class Bedrock:
     @property
     def region(self) -> str:
         return self._region
+
+    @property
+    def max_tokens(self) -> int:
+        return self._max_tokens
+
+    @property
+    def request_fields(self) -> dict[str, str]:
+        return dict(self._request_fields)
 
     @classmethod
     def from_env(cls) -> Self:
@@ -85,8 +99,10 @@ class Bedrock:
             "modelId": self._model,
             "system": system_blocks,
             "messages": converse_messages,
-            "inferenceConfig": {"maxTokens": MAX_TOKENS},
+            "inferenceConfig": {"maxTokens": self._max_tokens},
         }
+        if self._request_fields:
+            request["additionalModelRequestFields"] = dict(self._request_fields)
         if tools:
             request["toolConfig"] = _to_tool_config(tools)
 

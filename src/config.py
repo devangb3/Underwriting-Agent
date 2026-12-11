@@ -1,6 +1,6 @@
 """Loop budgets for the underwriting pipeline. Retries exclude the initial call."""
 
-MAX_RETRIES = 1
+MAX_RETRIES = 2
 RETRY_BACKOFF_SECONDS = 0.5
 MAX_RESEARCH_TURNS = 24
 MAX_RESEARCH_TOOL_CALLS = 64
