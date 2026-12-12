@@ -1,8 +1,4 @@
 /misc/*
-!/misc/submission.md
-!/misc/screenshots/
-/misc/screenshots/*
-!/misc/screenshots/*.png
 .env
 .venv/
 __pycache__/
